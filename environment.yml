@@ -1,4 +1,4 @@
-name: machine_learning
+name: machine_learning_group12
 channels:
   - conda-forge
 dependencies:
