@@ -1,0 +1,66 @@
+{
+  "n_splits": 8,
+  "purge_days": 90,
+  "config": {
+    "custo": "ratio",
+    "custo_flag": true,
+    "cat_fill": "customer",
+    "short_history": true,
+    "years_as_customer": false,
+    "has_desc_global": false,
+    "ratio_groups": [],
+    "outliers": "log1p (monetary + time)",
+    "encoding": "count / frequency",
+    "scaler": "minmax"
+  },
+  "decisions": [
+    {
+      "decision": "65 empty rows",
+      "choice": "dropped before any modelling",
+      "reason": "carry only identifiers and the target; 95% of their customers also appear in informative rows, so they are lost records rather than another population, and filling them would create duplicate rows (01, 1.4); a test row of this kind gets the majority class at deployment",
+      "rows_affected": 65
+    },
+    {
+      "decision": "assessment protocol",
+      "choice": "8 expanding-window folds, 90-day purge, paired SEM",
+      "reason": "folds are now purged and time-ordered, every estimate is fitted inside the fold and every comparison is paired",
+      "rows_affected": 6469
+    },
+    {
+      "decision": "Custo",
+      "choice": "Custo == 0 -> ratio, flag=True",
+      "reason": "486 sales record a zero cost; none of five alternatives beat ratio x Total Liquido + flag, and dropping the flag lost AUC 0.0012 or F1 0.0009 for the logistic regression",
+      "rows_affected": 486
+    },
+    {
+      "decision": "payment_type, salesperson, transport_method",
+      "choice": "blank -> customer",
+      "reason": "the training mode lost 0.0073 AUC for the trees (3.0 SEM); the own level tied; the customer's last known value is also the choice argued in 01, 1.9",
+      "rows_affected": 585
+    },
+    {
+      "decision": "19 skewed amount, time and gap columns",
+      "choice": "log1p (monetary + time)",
+      "reason": "log1p beat keeping every value by 0.0218 F1 (3.1 SEM, 8 of 8 folds) for the logistic regression and the trees are indifferent; row-dropping rules lose rows and shift the target rate; no alternative passed the rule",
+      "rows_affected": 19
+    },
+    {
+      "decision": "engineered features",
+      "choice": "short-history flags kept; others not",
+      "reason": "dropping years_as_customer and has_desc_global raised logistic-regression F1 by 0.008 (2.2 SEM) with AUC unchanged",
+      "rows_affected": 3
+    },
+    {
+      "decision": "categorical columns",
+      "choice": "count / frequency",
+      "reason": "count / frequency beat the homework encoding for the logistic regression (AUC +0.0059, 2.7 SEM; F1 +0.0040) with 38 instead of 62 columns; trees showed no significant difference",
+      "rows_affected": 5
+    },
+    {
+      "decision": "numeric columns",
+      "choice": "minmax scaling inside the model pipeline",
+      "reason": "min-max has the best F1 (ahead of none, robust and standard by 2.5 to 3.9 SEM), ties on AUC and converges in about 165 iterations; unscaled does not converge",
+      "rows_affected": 0
+    }
+  ]
+}
