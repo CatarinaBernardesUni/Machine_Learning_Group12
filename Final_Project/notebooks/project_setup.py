@@ -25,6 +25,10 @@ TOL = 0.001 # tolerance for amounts stored in cents
 PLACEHOLDER = 1e9 # placeholder found in 01 (prior_mean_purchase_value, spend_365d)
 N_SPLITS = 8 # time-ordered folds used for every benchmark
 PURGE_DAYS = 90 # the label looks 90 days ahead
+LOGREG_MAX_ITER = 20_000 # cap of the logistic-regression; every fit must converge below it
+# (fold 1 under robust scaling needs ~3,800 iterations, ~6,400 in the slowest outlier alternative, and unscaled
+# data ~9,100; the former cap of 2,000 stopped fits early, and a fit stopped at a cap depends on where the
+# optimiser happens to be)
 
 # --------------------------------------------------------------------------
 # Column roles (from the data description, section 1 of notebook 01)
@@ -627,7 +631,7 @@ def make_logreg(scaler="robust"):
         steps.append(("scale", ColumnTransformer([("s", SCALERS[scaler](), _non_binary)],
                                                  remainder="passthrough",
                                                  verbose_feature_names_out=False).set_output(transform="pandas")))
-    steps.append(("lr", LogisticRegression(max_iter=2000, random_state=RANDOM_STATE)))
+    steps.append(("lr", LogisticRegression(max_iter=LOGREG_MAX_ITER, random_state=RANDOM_STATE)))
     return Pipeline(steps)
 
 
