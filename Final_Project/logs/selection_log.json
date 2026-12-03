@@ -1,0 +1,68 @@
+{
+  "strategy": {
+    "alpha": 0.05,
+    "inner_splits": 4,
+    "min_net_vote": 1,
+    "min_relevance": 0.1,
+    "near_constant": 0.005,
+    "redundancy": 0.98,
+    "voters": [
+      "relevance",
+      "rfecv",
+      "sfs",
+      "l1",
+      "enet"
+    ],
+    "width_rule": "one-se"
+  },
+  "decisions": [
+    {
+      "decision": "constant check",
+      "choice": "drop a column with a single value in the training rows",
+      "reason": "no column is constant in any of the 8 training folds, so it never fires on this matrix; it stays as a guard because a column can become constant in the rows of a later fit",
+      "columns_left": 38.0
+    },
+    {
+      "decision": "redundancy check",
+      "choice": "|Spearman| >= 0.98; the less relevant copy is dropped",
+      "reason": "0.98 is the only threshold that stays inside the noise (logistic regression F1 -0.0039 +/- 0.0022, AUC -0.0007 +/- 0.0009); 0.95, 0.90 (homework) and 0.80 lose 3.4, 3.2 and 3.7 SEM of F1; it removes the exact copies of the amounts (Total Liquido, Total a Pagar)",
+      "columns_left": 35.5
+    },
+    {
+      "decision": "relevance check",
+      "choice": "one vote (|rho| >= 0.10, or chi-square p < 0.05 for 0/1 columns), not a gate",
+      "reason": "as a hard gate it loses 0.0072 AUC (2.7 SEM) for the logistic regression and keeps 21 columns, so it is one vote of five, as in the homework, not a filter",
+      "columns_left": 20.8
+    },
+    {
+      "decision": "wrappers",
+      "choice": "RFECV (one-SE width) and forward SFS at the same width",
+      "reason": "RFECV alone loses 0.0088 AUC (2.8 SEM) and SFS 0.0118 AUC (1.4 SEM, very large spread) for the logistic regression at about 16 columns; the one-SE width is erratic with 2 to 4 inner folds (2, 4, 30, 6, 6, 30, 23, 26 columns) and the best width does not remove the loss",
+      "columns_left": 15.9
+    },
+    {
+      "decision": "L1",
+      "choice": "L1 logistic regression, penalty by the one-SE rule",
+      "reason": "alone it loses 0.0094 F1 (2.5 SEM) for the logistic regression at 19.5 columns",
+      "columns_left": 19.5
+    },
+    {
+      "decision": "elastic net",
+      "choice": "elastic-net logistic regression, penalty by the one-SE rule",
+      "reason": "alone it loses 0.0040 F1 (2.0 SEM) at 25.1 columns, the mildest of the model-based stages",
+      "columns_left": 25.1
+    },
+    {
+      "decision": "vote",
+      "choice": "keep a column with more votes in favour than against",
+      "reason": "the vote of five keeps 20 columns on average and loses 0.0069 AUC (2.5 SEM) for the logistic regression; the trees cannot tell (-0.0075 +/- 0.0072); the AUC change is about 0 in the folds where it keeps 28 to 31 columns and -0.0096 to -0.0170 where it keeps 3 to 20",
+      "columns_left": 20.2
+    },
+    {
+      "decision": "where it is used",
+      "choice": "an option inside each model pipeline of notebook 04, refitted on every training fold; never a list of columns",
+      "reason": "selection improves neither algorithm family and costs the logistic regression when it narrows too much, so it enters notebook 04 as an option of each model pipeline, judged by the paired rule for that algorithm; the columns are decided inside each fit and never stored",
+      "columns_left": 20.2
+    }
+  ]
+}
