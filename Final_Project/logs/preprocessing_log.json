@@ -53,7 +53,7 @@
     {
       "decision": "5 categorical columns",
       "choice": "count / frequency",
-      "reason": "count / frequency beat the homework encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; the F1 gain of 0.0038) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target",
+      "reason": "count / frequency beat the baseline encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; the F1 gain of 0.0038) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target",
       "rows_affected": 6469
     },
     {
