@@ -41,10 +41,10 @@ from sklearn.preprocessing import MinMaxScaler
 
 import project_setup as pp
 
-N_JOBS = -1                  # wrappers and grid searches use every core
-INNER_SPLITS = 4             # inner time-ordered folds used to choose widths and penalties
-MIN_INNER_TRAIN = 100        # an inner fold needs at least this many training rows (after its purge)
-NEAR_CONSTANT = 0.005        # homework threshold on the min-max scaled variance (information only)
+N_JOBS = -1 # wrappers and grid searches use every core
+INNER_SPLITS = 4 # inner time-ordered folds used to choose widths and penalties
+MIN_INNER_TRAIN = 100 # an inner fold needs at least this many training rows (after its purge)
+NEAR_CONSTANT = 0.005 # homework threshold on the min-max scaled variance (information only)
 VOTERS = ("relevance", "rfecv", "sfs", "l1", "enet")
 
 
