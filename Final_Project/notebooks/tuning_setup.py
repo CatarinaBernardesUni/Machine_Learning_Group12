@@ -136,4 +136,91 @@ def search_ranking(search, top=5):
         "inner F1": res["mean_test_score"],
         "inner F1 sd": res["std_test_score"],
     }).nlargest(top, "inner F1").reset_index(drop=True)
+
+
+    # --------------------------------------------------------------------------
+# 2.1.4: probability calibration (calibrator fitted on the inner folds only)
+# --------------------------------------------------------------------------
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, brier_score_loss
+
+CALIBRATIONS = ["none", "sigmoid", "isotonic"]
+
+
+def _logit(p):
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p)).reshape(-1, 1)
+
+
+def fit_calibrator(method, proba, y):
+    """Map raw probabilities to calibrated ones: 'sigmoid' (Platt scaling) or 'isotonic'."""
+    if method == "none":
+        return lambda p: p
+    if method == "sigmoid":
+        platt = LogisticRegression(C=np.inf).fit(_logit(proba), y)
+        return lambda p: platt.predict_proba(_logit(p))[:, 1]
+    if method == "isotonic":
+        iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(proba, y)
+        return iso.predict
+    raise ValueError(f"unknown calibration: {method!r}")
+
+
+def calibration_folds(fold_data, make_model, methods=CALIBRATIONS):
+    """For each outer fold: fit the calibrator on the inner validation probabilities, refit the
+    model on all outer training rows, and score the calibrated probabilities on the validation block.
+
+    Returns one row per (fold, method) and the validation labels and probabilities of every method
+    (all folds together), for the reliability curve."""
+    rows, pooled = [], {m: ([], []) for m in methods}
+    for d in fold_data:
+        X_tr, y_tr, X_va, y_va = d["X_tr"], d["y_tr"], d["X_va"], d["y_va"]
+        cv = ss.inner_splits(X_tr, y_tr)
+        rows_in, p_in = inner_probabilities(make_model(), X_tr, y_tr, cv)
+        p_raw = make_model().fit(X_tr, y_tr).predict_proba(X_va)[:, 1]
+        for m in methods:
+            p = fit_calibrator(m, p_in, y_tr.iloc[rows_in].to_numpy())(p_raw)
+            rows.append({"fold": d["id"] + 1, "calibration": m,
+                         "F1": f1_score(y_va, p >= 0.5),
+                         "accuracy": accuracy_score(y_va, p >= 0.5),
+                         "confidence": np.maximum(p, 1 - p).mean(),  # probability given to the predicted label
+                         "Brier": brier_score_loss(y_va, p),
+                         "AUC": roc_auc_score(y_va, p),
+                         "mean predicted": p.mean(), "observed rate": y_va.mean()})
+            pooled[m][0].append(y_va.to_numpy())
+            pooled[m][1].append(p)
+    pooled = {m: (np.concatenate(y), np.concatenate(p)) for m, (y, p) in pooled.items()}
+    return pd.DataFrame(rows), pooled
+
+
+def paired_vs(table, column, reference, method):
+    """Mean paired difference (method - reference) of one score over the folds, its SEM,
+    and in how many folds the method is lower than the reference."""
+    a = table[table["calibration"] == method].set_index("fold")[column]
+    b = table[table["calibration"] == reference].set_index("fold")[column]
+    d = (a - b).to_numpy()
+    return d.mean(), pp.sem(d), int((d < 0).sum())
+
+# --------------------------------------------------------------------------
+# 2.1.6: the decision log read by notebooks 05 and 06
+# --------------------------------------------------------------------------
+import json
+from pathlib import Path
+
+
+def write_tuning_log(path, model, decisions, scores):
+    """Save the final model settings, the decisions (each with a stated reason) and its scores as JSON."""
+    for d in decisions:
+        if not str(d.get("reason", "")).strip():
+            raise ValueError(f"decision {d.get('decision')!r} has no stated reason")
+    payload = {"model": model, "decisions": decisions,
+               "scores": {k: round(float(v), 4) for k, v in scores.items()}}
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def load_tuning_log(path):
+    """The dictionary saved by `write_tuning_log`."""
+    return json.loads(Path(path).read_text(encoding="utf-8"))
     

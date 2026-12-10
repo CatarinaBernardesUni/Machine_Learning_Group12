@@ -1,0 +1,47 @@
+{
+  "model": {
+    "penalty": "L2",
+    "l1_ratio": 0.0,
+    "C": 1.0,
+    "class_weight": null,
+    "fit_intercept": true,
+    "threshold": 0.5,
+    "calibration": "none",
+    "feature_selection": "none (all columns)",
+    "scaler": "minmax"
+  },
+  "decisions": [
+    {
+      "decision": "keep all columns, no feature selection",
+      "section": "2.1.1",
+      "reason": "the full selection of notebook 03 lost 2.5 SEM of ROC-AUC with this model; the redundancy filter changed nothing"
+    },
+    {
+      "decision": "L2 penalty with C = 1",
+      "section": "2.1.2 and 2.1.3",
+      "reason": "C between 0.1 and 1 gave the best results for all penalties; the nested grid search did not beat the default"
+    },
+    {
+      "decision": "class_weight = None and fit_intercept = True",
+      "section": "2.1.2",
+      "reason": "balanced weights lost 0.016 F1 and removing the intercept lost 0.003 F1, both beyond 2 SEM"
+    },
+    {
+      "decision": "threshold 0.5",
+      "section": "2.1.3",
+      "reason": "the threshold chosen on the inner folds was close to 0.5 and did not improve the nested F1"
+    },
+    {
+      "decision": "no calibration",
+      "section": "2.1.4",
+      "reason": "confidence already matched accuracy; sigmoid and isotonic raised the Brier score and lowered F1"
+    }
+  ],
+  "scores": {
+    "F1": 0.7491,
+    "AUC": 0.7871,
+    "balanced accuracy": 0.7175,
+    "nested F1": 0.7484,
+    "nested AUC": 0.7811
+  }
+}
