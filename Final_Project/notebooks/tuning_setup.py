@@ -139,7 +139,7 @@ def search_ranking(search, top=5):
 
 
     # --------------------------------------------------------------------------
-# 2.1.4: probability calibration (calibrator fitted on the inner folds only)
+# 2.1.4: probability calibration (calibrator fitted on the inner folds only).
 # --------------------------------------------------------------------------
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
@@ -223,4 +223,3 @@ def write_tuning_log(path, model, decisions, scores):
 def load_tuning_log(path):
     """The dictionary saved by `write_tuning_log`."""
     return json.loads(Path(path).read_text(encoding="utf-8"))
-    
