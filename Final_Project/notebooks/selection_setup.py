@@ -86,7 +86,7 @@ def _minmax(X):
     return pipe.fit_transform(X)
 
 
-min_max_scaled = _minmax      # public name: the scale every model-based check reads
+min_max_scaled = _minmax # public name: the scale every model-based check reads
 
 
 def _is_binary(s):
@@ -104,7 +104,10 @@ def check_constant(X, near=NEAR_CONSTANT):
     variance below `near`) is shown for information only: little spread is not
     the same as no information, and the later stages can still judge those columns.
     """
-    # TODO: THIS DDOF HAS 0 DEGREES OF FREEDOM, WHY?
+    # ddof=0 (population variance): this describes the spread of the training rows
+    # themselves against a fixed threshold; we are not estimating a wider population
+    # (unlike pp.sem, which uses ddof=1 on a handful of fold scores). With this many
+    # rows the two differ by a factor of (n-1)/n, which is negligible anyway.
     scaled = _minmax(X)
     return pd.DataFrame({"n_unique": X.nunique(), "scaled_variance": scaled.var(ddof=0),
                          "constant": X.nunique() <= 1,
