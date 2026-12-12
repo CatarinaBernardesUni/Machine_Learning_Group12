@@ -1,0 +1,51 @@
+{
+  "model": {
+    "base estimator": "DecisionTreeClassifier",
+    "n_estimators": 100,
+    "max_samples": 1.0,
+    "max_features": 1.0,
+    "bootstrap": true,
+    "min_samples_leaf": 25,
+    "max_depth": null,
+    "threshold": 0.5,
+    "calibration": "none",
+    "feature_selection": "none (all columns)",
+    "scaler": "none",
+    "imputer": "none",
+    "random_state": 2026
+  },
+  "decisions": [
+    {
+      "decision": "keep all columns, no feature selection, no scaling and no imputer",
+      "section": "2.3",
+      "reason": "a tree compares values inside one column, so scaling changes nothing; the trees accept the 4 missing values the preprocessing leaves (validation blocks of folds 1 and 2); notebook 03 found no difference the tree models could detect with the selection strategy, and max_features already gives each tree a random subset of the columns"
+    },
+    {
+      "decision": "100 trees, not searched",
+      "section": "2.3.2",
+      "reason": "ROC-AUC rises up to 100 trees and is flat after it: 400 trees add 0.005 AUC and no F1 for four times the cost"
+    },
+    {
+      "decision": "min_samples_leaf = 25, other settings at their defaults",
+      "section": "2.3.2 and 2.3.4",
+      "reason": "the best single change (F1 0.745, AUC 0.780 against 0.697 and 0.732 for fully grown trees); the nested grid search over max_samples, max_features and min_samples_leaf reached the same level (+0.0012 F1, -0.0034 AUC, both within 2 SEM)"
+    },
+    {
+      "decision": "threshold 0.5",
+      "section": "2.3.4 and 2.3.5",
+      "reason": "chosen on the inner folds for the final model itself (mean 0.44), the threshold lowered the validation F1 from 0.7447 to 0.7438 and the balanced accuracy from 0.697 to 0.665; the F1 curve is flat between about 0.35 and 0.50"
+    },
+    {
+      "decision": "no calibration",
+      "section": "2.3.3",
+      "reason": "with leaves of at least 25 rows, confidence already matched accuracy; sigmoid and isotonic raised the Brier score and lowered F1 (isotonic only helped the fully grown trees)"
+    }
+  ],
+  "scores": {
+    "F1": 0.7447,
+    "AUC": 0.7798,
+    "balanced accuracy": 0.6971,
+    "nested F1": 0.7459,
+    "nested AUC": 0.7764
+  }
+}

@@ -1,26 +1,20 @@
-"""Feature-selection building blocks for the 90-day repeat-purchase project (Group 12).
+"""Feature-selection building blocks for the 90-day repeat-purchase project.
 
-The point of this module is the last class: `FeatureSelectionStrategy` is a *step*,
-not a list of columns. It is fitted on whatever training rows it is given (one
-outer training fold, or all labelled rows at deployment) and then only masks
-columns. Notebook 04 puts it inside the model pipeline, next to the scaler, and
-so the columns a model ends up using are never decided in advance.
+`FeatureSelectionStrategy` is a *step*, not a list of columns. It is fitted 
+on whatever training rows it is given (one outer training fold, or all labelled 
+rows at deployment) and then only masks columns.
 
-The strategy is the one of the homework, restructured:
+The strategy is:
 
-  filters   three SEPARATE checks, none of which uses a model
-              constant   - no spread in the training rows            -> drop
-              redundant  - a near-duplicate of a more relevant column -> drop the weaker copy
-              relevant   - association with the target                -> one vote (not a gate)
-  model     wrappers (RFECV, forward SFS) and embedded methods (L1, elastic net),
-            run on the columns that survive the first two checks, each one vote
-  vote      a column is kept when it has more votes in favour than against
-
-Everything that needs validation (the width chosen by RFECV, the penalty chosen
-for L1 and elastic net) uses an INNER purged, time-ordered validation inside the
-training rows it was given, so the outer validation block is never touched. The
-inner folds need purchase dates: the predictor matrix carries them as its index
-(`matrix_with_dates`).
+  filters
+    constant - no spread in the training rows -> drop
+    redundant - a near-duplicate of a more relevant column -> drop the weaker copy
+    relevant - association with the target -> one vote (not a gate)
+  model     
+    wrappers (RFECV, forward SFS) and embedded methods (L1, elastic net),
+    run on the columns that survive the first two checks, each one vote
+  vote      
+    a column is kept when it has more votes in favour than against
 """
 
 from __future__ import annotations
@@ -46,7 +40,6 @@ INNER_SPLITS = 4 # inner time-ordered folds used to choose widths and penalties
 MIN_INNER_TRAIN = 100 # an inner fold needs at least this many training rows (after its purge)
 NEAR_CONSTANT = 0.005 # homework threshold on the min-max scaled variance (information only)
 VOTERS = ("relevance", "rfecv", "sfs", "l1", "enet")
-
 
 # --------------------------------------------------------------------------
 # Matrices that carry their dates, and the inner time-ordered folds
@@ -79,19 +72,15 @@ def inner_splits(X, y, n_splits=INNER_SPLITS, purge_days=pp.PURGE_DAYS, min_trai
         raise ValueError("not enough rows for an inner time-ordered validation")
     return splits
 
-
 def _minmax(X):
     """Median-imputed, min-max scaled copy: the common scale every model-based check reads."""
     pipe = Pipeline([("impute", SimpleImputer(strategy="median")), ("scale", MinMaxScaler())]).set_output(transform="pandas")
     return pipe.fit_transform(X)
 
-
 min_max_scaled = _minmax # public name: the scale every model-based check reads
-
 
 def _is_binary(s):
     return set(pd.unique(s.dropna())) <= {0, 1, 0.0, 1.0}
-
 
 # --------------------------------------------------------------------------
 # Filters: three separate checks
@@ -260,10 +249,10 @@ class FeatureSelectionStrategy(BaseEstimator, TransformerMixin):
 
     Parameters are the rule (thresholds, voters, how many votes a column needs),
     never columns. After `fit`:
-      `checks_`   one row per column with the three filter checks side by side
-      `votes_`    +1 / -1 per voter for the columns that reached the vote (NaN: dropped before)
-      `support_`  boolean mask of the kept columns (what `transform` applies)
-      `details_`  widths, penalties and curves of the model-based stages
+      `checks_` one row per column with the three filter checks side by side
+      `votes_` +1 / -1 per voter for the columns that reached the vote (NaN: dropped before)
+      `support_` boolean mask of the kept columns (what `transform` applies)
+      `details_` widths, penalties and curves of the model-based stages
     """
 
     def __init__(self, redundancy=0.90, min_relevance=0.10, alpha=0.05, near_constant=NEAR_CONSTANT,

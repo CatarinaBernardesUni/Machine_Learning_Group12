@@ -50,11 +50,16 @@ def sweep(fold_data, settings, scaler="minmax", threshold=0.5):
 
     Returns the mean per setting (with recall and precision) and the per-fold tables.
     """
+    return sweep_model(fold_data, lambda **params: logreg(scaler, **params), settings, threshold)
+
+
+def sweep_model(fold_data, make_model, settings, threshold=0.5):
+    """`sweep` for any model: `make_model(**params)` returns a fresh, unfitted model for one setting."""
     tables = {}
     for label, params in settings.items():
         rows = []
         for d in fold_data:
-            model = logreg(scaler, **params)
+            model = make_model(**params)
             row = score_fold(model, d, threshold)
             p_va = model.predict_proba(d["X_va"])[:, 1]
             row["recall"] = recall_score(d["y_va"], p_va >= threshold)
@@ -79,14 +84,17 @@ THRESHOLDS = np.round(np.arange(0.30, 0.71, 0.02), 2)
 PENALTY_NAMES = {0.0: "L2", 1.0: "L1", 0.5: "elastic net"}
 
 
-def inner_probabilities(model, X, y, cv):
-    """Validation probabilities of every inner fold (each inner validation row appears once)."""
-    rows, probs = [], []
-    for tr, va in cv:
-        fitted = clone(model).fit(X.iloc[tr], y.iloc[tr])
-        rows.append(va)
-        probs.append(fitted.predict_proba(X.iloc[va])[:, 1])
-    return np.concatenate(rows), np.concatenate(probs)
+def _fit_predict(model, X, y, tr, va):
+    return model.fit(X.iloc[tr], y.iloc[tr]).predict_proba(X.iloc[va])[:, 1]
+
+
+def inner_probabilities(model, X, y, cv, n_jobs=None):
+    """Validation probabilities of every inner fold (each inner validation row appears once).
+
+    `n_jobs` fits the inner folds in parallel (None: one after another)."""
+    from joblib import Parallel, delayed
+    probs = Parallel(n_jobs=n_jobs)(delayed(_fit_predict)(clone(model), X, y, tr, va) for tr, va in cv)
+    return np.concatenate([va for _, va in cv]), np.concatenate(probs)
 
 
 def best_threshold(y_true, proba, thresholds=THRESHOLDS):
@@ -223,4 +231,135 @@ def write_tuning_log(path, model, decisions, scores):
 def load_tuning_log(path):
     """The dictionary saved by `write_tuning_log`."""
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------
+# 2.3: bagging (nested_search and search_table work for any model with predict_proba)
+# --------------------------------------------------------------------------
+from sklearn.ensemble import BaggingClassifier
+from sklearn.tree import DecisionTreeClassifier
+
+BAG_N_ESTIMATORS = 100  # fixed after the n_estimators sweep of 2.3.2 (the curve is flat from here on)
+BAG_SWEEPS = {  # one hyperparameter at a time (2.3.2); `estimator__` = a setting of each tree
+    "n_estimators": [10, 25, 50, 100, 200, 400],
+    "max_samples": [0.1, 0.25, 0.5, 0.75, 1.0],
+    "max_features": [0.25, 0.5, 0.75, 1.0],
+    "estimator__max_depth": [3, 5, 8, 12, None],
+    "estimator__min_samples_leaf": [1, 5, 10, 25, 50, 100],
+}
+BAG_GRID = {  # the values kept after 2.3.2 (36 combinations); n_estimators is fixed, not searched
+    "max_samples": [0.1, 0.25, 0.5, 1.0],
+    "max_features": [0.25, 0.5, 1.0],
+    "estimator__min_samples_leaf": [10, 25, 50],  # max_depth is left out: it limits the same thing
+}
+BAG_CANDIDATE = {"n_estimators": BAG_N_ESTIMATORS, "estimator__min_samples_leaf": 25}  # best single change of 2.3.2
+
+
+def make_bagging(n_jobs=-1, **params):
+    """Bagged decision trees, with no preprocessing step of their own.
+
+    No scaler: a tree only compares values inside one column, so scaling changes nothing.
+    No imputer: the trees accept missing values (scikit-learn >= 1.3); a missing value never
+    seen in training goes down the branch that held the most training rows.
+    `params` use the BaggingClassifier names; a setting of the trees starts with `estimator__`
+    (e.g. `estimator__min_samples_leaf=10`). With no params it is scikit-learn's default bagging.
+    `n_jobs` spreads the trees of ONE fit over the cores: -1 when fits run one after another,
+    1 inside a grid search that already runs one fit per core.
+    """
+    bag = BaggingClassifier(DecisionTreeClassifier(), random_state=pp.RANDOM_STATE, n_jobs=n_jobs)
+    return bag.set_params(**params)
+
+
+def short_name(param):
+    """'estimator__min_samples_leaf' (or 'lr__C') -> 'min_samples_leaf' (or 'C')."""
+    return param.split("__")[-1]
+
+
+def setting_label(name, value):
+    return f"{short_name(name)}={value}"
+
+
+def one_at_a_time(sweeps, base=None):
+    """{label: params} for every value of every hyperparameter, the others at `base` (or the defaults)."""
+    base = base or {}
+    return {setting_label(name, v): {**base, name: v} for name, values in sweeps.items() for v in values}
+
+
+def nested_search(fold_data, model, param_grid, calibration="none", thresholds=THRESHOLDS, n_jobs=-1):
+    """`nested_logreg` for any model, with a probability calibration inside the procedure.
+
+    In each outer fold, using the inner folds only: the grid search chooses the settings, the
+    calibrator (`fit_calibrator`) is fitted on the inner validation probabilities of those settings,
+    and the threshold with the best F1 is chosen on the calibrated inner probabilities. The chosen
+    model is refitted on all outer training rows and scored once on the outer validation block.
+
+    `n_jobs` runs the grid search one fit per core; the model itself should then use one core
+    (e.g. `make_bagging(n_jobs=1)`), otherwise the two levels compete for the same cores.
+    Returns one row per outer fold and the fitted grid searches (one per outer fold).
+    """
+    rows, searches = [], []
+    for d in fold_data:
+        X_tr, y_tr, X_va, y_va = d["X_tr"], d["y_tr"], d["X_va"], d["y_va"]
+        cv = ss.inner_splits(X_tr, y_tr)
+        search = GridSearchCV(model, param_grid, scoring="f1", cv=cv, n_jobs=n_jobs).fit(X_tr, y_tr)
+        searches.append(search)
+        rows_in, p_in = inner_probabilities(search.best_estimator_, X_tr, y_tr, cv, n_jobs=n_jobs)
+        y_in = y_tr.iloc[rows_in].to_numpy()
+        calibrate = fit_calibrator(calibration, p_in, y_in)
+        t = best_threshold(y_in, calibrate(p_in), thresholds)
+        best = search.best_estimator_                      # refitted on all outer training rows
+        p_tr = calibrate(best.predict_proba(X_tr)[:, 1])
+        p_va = calibrate(best.predict_proba(X_va)[:, 1])
+        rows.append({
+            "fold": d["id"] + 1,
+            "inner folds": len(cv),
+            **{short_name(k): v for k, v in search.best_params_.items()},
+            "threshold": t,
+            "inner F1": search.best_score_,
+            "train F1": f1_score(y_tr, p_tr >= t),
+            "F1 (0.5)": f1_score(y_va, p_va >= 0.5),
+            "F1": f1_score(y_va, p_va >= t),
+            "AUC": roc_auc_score(y_va, p_va),
+            "balanced accuracy (0.5)": balanced_accuracy_score(y_va, p_va >= 0.5),
+            "balanced accuracy": balanced_accuracy_score(y_va, p_va >= t),
+            "Brier": brier_score_loss(y_va, p_va),
+        })
+    return pd.DataFrame(rows).set_index("fold"), searches
+
+
+def threshold_check(fold_data, make_model, thresholds=THRESHOLDS):
+    """The threshold of ONE fixed model, chosen as in `nested_search` but without the grid search.
+
+    In each outer fold the threshold with the best F1 is chosen on the inner validation probabilities;
+    the model is refitted on all outer training rows and scored once at 0.5 and once at that threshold.
+    Returns one row per outer fold and the F1 at every threshold (folds x thresholds), "inner" (where
+    the threshold is chosen) and "outer" (only to see the shape of the curve: nothing is chosen on it).
+    """
+    rows, inner, outer = [], {}, {}
+    for d in fold_data:
+        X_tr, y_tr, X_va, y_va = d["X_tr"], d["y_tr"], d["X_va"], d["y_va"]
+        fold = d["id"] + 1
+        rows_in, p_in = inner_probabilities(make_model(), X_tr, y_tr, ss.inner_splits(X_tr, y_tr))
+        y_in = y_tr.iloc[rows_in]
+        t = best_threshold(y_in, p_in, thresholds)
+        p_va = make_model().fit(X_tr, y_tr).predict_proba(X_va)[:, 1]
+        inner[fold] = [f1_score(y_in, p_in >= s) for s in thresholds]
+        outer[fold] = [f1_score(y_va, p_va >= s) for s in thresholds]
+        rows.append({"fold": fold, "threshold": t,
+                     "inner F1 (0.5)": f1_score(y_in, p_in >= 0.5), "inner F1": max(inner[fold]),
+                     "F1 (0.5)": f1_score(y_va, p_va >= 0.5), "F1": f1_score(y_va, p_va >= t),
+                     "balanced accuracy (0.5)": balanced_accuracy_score(y_va, p_va >= 0.5),
+                     "balanced accuracy": balanced_accuracy_score(y_va, p_va >= t),
+                     "AUC": roc_auc_score(y_va, p_va)})
+    curves = {name: pd.DataFrame(c, index=thresholds).T.rename_axis("fold")
+              for name, c in (("inner", inner), ("outer", outer))}
+    return pd.DataFrame(rows).set_index("fold"), curves
+
+
+def search_table(search, top=5):
+    """`search_ranking` for any grid: the best combinations of one grid search, by mean inner F1."""
+    res = search.cv_results_
+    table = pd.DataFrame([{short_name(k): v for k, v in p.items()} for p in res["params"]])
+    table["inner F1"], table["inner F1 sd"] = res["mean_test_score"], res["std_test_score"]
+    return table.nlargest(top, "inner F1").reset_index(drop=True)
     
