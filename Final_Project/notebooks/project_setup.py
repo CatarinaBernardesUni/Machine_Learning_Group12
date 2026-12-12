@@ -641,7 +641,11 @@ def make_hgb():
 
 def sem(values):
     """Standard error of the mean: how far the mean would move on other folds."""
-    # TODO: RETURN HERE AND JUSTIFY THESE DEGREES OF FREEDOM
+    # ddof=1 (sample std): the k fold scores are a sample, and we want the spread
+    # of the population they come from. Their mean was estimated from the same k
+    # values, which uses up one degree of freedom, so ddof=0 would underestimate
+    # the spread. With few folds (k=5: variance 20% too small) that bias
+    # would shrink the SEM and make differences look more significant than they are.
     values = np.asarray(values, dtype=float)
     return values.std(ddof=1) / np.sqrt(len(values))
 
@@ -737,12 +741,14 @@ def decide(results, reference, z=2.0):
     return pd.DataFrame.from_dict(rows, orient="index")
 
 
-def plot_paired(results, reference, instruments, colors=("#6A3D9A", "#33A02C"), z=2.0):
+def plot_paired(results, reference, instruments, colors=("#606C38", "#DDA15E"), z=2.0):
     """Paired difference to the reference per arm, with a +-z SEM bar: the picture of 'difference vs noise'."""
     import matplotlib.pyplot as plt
     alternative = [a for a in results if a != reference]
-    fig, axes = plt.subplots(len(instruments), 2, figsize=(11, 0.55 * len(alternative) * len(instruments) + 1.6 * len(instruments)),
-                             squeeze=False, sharey=True)
+    row_h = max(2.2, 0.55 * len(alternative) + 1.2)
+    fig, axes = plt.subplots(len(instruments), 2, figsize=(12, row_h * len(instruments) + 0.8),
+                             squeeze=False, sharey=True, layout="constrained")
+    fig.get_layout_engine().set(h_pad=0.12, hspace=0.08, wspace=0.06)
     for i, inst in enumerate(instruments):
         for j, m in enumerate(("F1", "AUC")):
             ax = axes[i][j]
@@ -754,9 +760,13 @@ def plot_paired(results, reference, instruments, colors=("#6A3D9A", "#33A02C"), 
             ax.axvline(0, color="black", lw=0.8)
             ax.set_yticks(np.arange(len(alternative)), alternative)
             ax.set_title(f"{inst}: change in {m} vs '{reference}'", fontsize=10)
-    axes[0][0].invert_yaxis()          # shared y axis: invert once, so the first arm is on top
-    fig.supxlabel(f"paired difference over folds (bars: +-{z:g} paired SEM; purple = bar excludes 0)", fontsize=9)
-    plt.tight_layout()
+    axes[0][0].invert_yaxis() # shared y axis: invert once, so the first arm is on top
+    fig.suptitle(f"Change vs '{reference}'", fontsize=11)
+    fig.supxlabel(f"paired difference over folds (bars: +-{z:g} paired SEM)", fontsize=9)
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], marker="o", ls="", color=colors[0], label="bar excludes 0"),
+               Line2D([], [], marker="o", ls="", color=colors[1], label="within noise")]
+    fig.legend(handles=handles, loc="outside upper right", fontsize=8, frameon=False, ncols=2)
     plt.show()
 
 
