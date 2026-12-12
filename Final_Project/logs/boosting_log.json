@@ -1,0 +1,50 @@
+{
+  "model": {
+    "algorithm": "AdaBoostClassifier",
+    "base estimator": "DecisionTreeClassifier",
+    "max_depth": 1,
+    "n_estimators": 110,
+    "learning_rate": 0.5,
+    "threshold": 0.5,
+    "calibration": "none",
+    "feature_selection": "none (all columns)",
+    "scaler": "none",
+    "imputer": "median",
+    "random_state": 2026
+  },
+  "decisions": [
+    {
+      "decision": "retain all features, no scaling, median imputation",
+      "section": "2.4.1",
+      "reason": "tree-based models do not require scaling; median imputation handles remaining missing values"
+    },
+    {
+      "decision": "AdaBoost with decision stumps",
+      "section": "2.4.2 and 2.4.5",
+      "reason": "highest nested validation F1 and lower model complexity"
+    },
+    {
+      "decision": "110 estimators and learning rate 0.5",
+      "section": "2.4.5",
+      "reason": "configuration selected through inner CV in the last outer fold"
+    },
+    {
+      "decision": "threshold 0.5",
+      "section": "2.4.6",
+      "reason": "threshold optimization improved F1 inconsistently and reduced balanced accuracy"
+    },
+    {
+      "decision": "no calibration",
+      "section": "2.4.7",
+      "reason": "both calibration methods reduced F1 without a clear Brier score improvement"
+    }
+  ],
+  "scores": {
+    "F1": 0.7317,
+    "AUC": 0.7728,
+    "balanced accuracy": 0.6991,
+    "Brier": 0.2024,
+    "nested F1": 0.7262,
+    "nested AUC": 0.7622
+  }
+}
