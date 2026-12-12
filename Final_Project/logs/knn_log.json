@@ -1,0 +1,42 @@
+{
+  "model": {
+    "n_neighbors": 61,
+    "p": 1,
+    "weights": "distance",
+    "threshold": 0.5,
+    "calibration": "none",
+    "feature_selection": "FeatureSelectionStrategy",
+    "redundancy": 0.98,
+    "scaler": "minmax"
+  },
+  "decisions": [
+    {
+      "decision": "retain feature selection",
+      "section": "2.2.1 and 2.2.4",
+      "reason": "feature selection is fitted once per outer training fold, allowing all eight outer folds to be retained"
+    },
+    {
+      "decision": "61 neighbours, Manhattan distance and distance weighting",
+      "section": "2.2.4 and 2.2.8",
+      "reason": "most frequently selected joint configuration and selected in the last outer fold"
+    },
+    {
+      "decision": "threshold 0.5",
+      "section": "2.2.6 and 2.2.8",
+      "reason": "for the fixed configuration, threshold optimization reduced mean validation F1 from 0.7409 to 0.7395 and reduced balanced accuracy"
+    },
+    {
+      "decision": "no calibration",
+      "section": "2.2.7",
+      "reason": "sigmoid and isotonic calibration reduced F1 and increased the Brier score"
+    }
+  ],
+  "scores": {
+    "F1": 0.7409,
+    "AUC": 0.7687,
+    "balanced accuracy": 0.6954,
+    "Brier": 0.1942,
+    "nested F1": 0.742,
+    "nested AUC": 0.7736
+  }
+}

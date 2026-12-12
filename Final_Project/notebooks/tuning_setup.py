@@ -2,6 +2,8 @@
 import numpy as np
 import pandas as pd
 from sklearn.metrics import balanced_accuracy_score, f1_score, roc_auc_score
+from sklearn.model_selection import RandomizedSearchCV
+from tqdm.auto import tqdm
 
 
 def score_fold(model, d, threshold=0.5):
@@ -232,6 +234,16 @@ def load_tuning_log(path):
     """The dictionary saved by `write_tuning_log`."""
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
+#-------------------------------
+# 2.2: KNN
+# --------------------------------
+KNN_GRID = {
+    "n_neighbors": [1, 3, 5, 9, 15, 21, 31, 41, 61],
+    "weights": ["uniform", "distance"],
+    "p": [1, 2, 3]
+}
+
+
 
 # --------------------------------------------------------------------------
 # 2.3: bagging (nested_search and search_table work for any model with predict_proba)
@@ -421,6 +433,93 @@ def search_table(search, top=5, label="inner F1"):
     (`label` names that score: F1 unless the search was ranked by another one)."""
     res = search.cv_results_
     table = pd.DataFrame([{short_name(k): v for k, v in p.items()} for p in res["params"]])
-    table[label], table[f"{label} sd"] = res["mean_test_score"], res["std_test_score"]
-    return table.nlargest(top, label).reset_index(drop=True)
+    table["inner F1"], table["inner F1 sd"] = res["mean_test_score"], res["std_test_score"]
+    return table.nlargest(top, "inner F1").reset_index(drop=True)
+
+#------------
+# 2.2.4. Bagging
+# -----------
+
+ADA_SWEEPS = {
+    "n_estimators": [1, 5, 10, 30, 50, 70, 90, 110, 130, 150],
+    "learning_rate": [0.1, 0.5, 1.0]
+}
+
+GB_SWEEPS = {
+    "n_estimators": [1, 5, 10, 30, 50, 70, 90, 110, 130, 150],
+    "learning_rate": [0.03, 0.1, 0.3],
+    "max_depth": [1, 3, 5],
+    "subsample": [0.6, 0.8, 1.0],
+    "loss": ["log_loss", "exponential"]
+}
+
+HIST_SWEEPS = {
+    "max_iter": [1, 5, 10, 30, 50, 70, 90, 110, 130, 150],
+    "learning_rate": [0.03, 0.1, 0.3],
+    "max_leaf_nodes": [7, 15, 31],
+    "l2_regularization": [0.0, 1.0, 10.0],
+    "max_bins": [63, 127, 255]
+}
+
+
+def nested_random_search(
+    fold_data, model, param_grid,
+    calibration="none", thresholds=THRESHOLDS,
+    n_jobs=-1, n_iter=20, random_state=None
+):
+    """Nested cross-validation using randomized hyperparameter search.
     
+    Based on nested_search
+
+    Hyperparameters, calibration and classification threshold are
+    determined using the inner folds only. The selected model is
+    evaluated on the outer validation fold.
+    """
+
+    rows, searches = [], []
+
+    for d in fold_data:
+        X_tr, y_tr, X_va, y_va = ( d["X_tr"], d["y_tr"], d["X_va"], d["y_va"])
+
+        cv = ss.inner_splits(X_tr, y_tr)
+
+        search = RandomizedSearchCV(
+            model,
+            param_distributions=param_grid,
+            n_iter=n_iter,
+            scoring="f1",
+            cv=cv,
+            n_jobs=n_jobs,
+            random_state=random_state
+        ).fit(X_tr, y_tr)
+
+        searches.append(search)
+
+        rows_in, p_in = inner_probabilities(search.best_estimator_, X_tr, y_tr, cv, n_jobs=n_jobs)
+
+        y_in = y_tr.iloc[rows_in].to_numpy()
+        calibrate = fit_calibrator(calibration, p_in, y_in)
+        t = best_threshold(y_in, calibrate(p_in), thresholds)
+
+        best = search.best_estimator_
+        p_tr = calibrate(best.predict_proba(X_tr)[:, 1])
+        p_va = calibrate(best.predict_proba(X_va)[:, 1])
+
+        rows.append({
+            "fold": d["id"] + 1,
+            "inner folds": len(cv),
+            **{short_name(k): v for k, v in search.best_params_.items()},
+            "threshold": t,
+            "inner F1": search.best_score_,
+            "train F1": f1_score(y_tr, p_tr >= t),
+            "F1 (0.5)": f1_score(y_va, p_va >= 0.5),
+            "F1": f1_score(y_va, p_va >= t),
+            "AUC": roc_auc_score(y_va, p_va),
+            "balanced accuracy (0.5)": balanced_accuracy_score(
+                y_va, p_va >= 0.5
+            ),
+            "balanced accuracy": balanced_accuracy_score(y_va, p_va >= t),
+            "Brier": brier_score_loss(y_va, p_va),
+        })
+
+    return pd.DataFrame(rows).set_index("fold"), searches
