@@ -45,7 +45,7 @@
     "F1": 0.7447,
     "AUC": 0.7798,
     "balanced accuracy": 0.6971,
-    "nested F1": 0.7459,
+    "nested F1": 0.7461,
     "nested AUC": 0.7764
   }
 }
