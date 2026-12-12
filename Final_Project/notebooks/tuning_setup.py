@@ -73,7 +73,7 @@ def sweep_model(fold_data, make_model, settings, threshold=0.5):
 # --------------------------------------------------------------------------
 import selection_setup as ss
 from sklearn.base import clone
-from sklearn.model_selection import GridSearchCV
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 
 GRID_C = [0.1, 0.3, 1.0, 3.0, 10.0]
 LOGREG_GRID = [  # the values kept after 2.1.2; class_weight=None and fit_intercept=True stay at their defaults
@@ -254,6 +254,56 @@ BAG_GRID = {  # the values kept after 2.3.2 (36 combinations); n_estimators is f
 }
 BAG_CANDIDATE = {"n_estimators": BAG_N_ESTIMATORS, "estimator__min_samples_leaf": 25}  # best single change of 2.3.2
 
+# 2.3.7: settings of the tree itself, one at a time on top of BAG_CANDIDATE.
+# `estimator__max_features` is left out on purpose: drawing the columns again at every split is what
+# turns bagged trees into a random forest. Bagging's own `max_features` draws them once per tree.
+BAG_TREE_SWEEPS = {  # the defaults (gini, no class weights, no other limit) are BAG_CANDIDATE itself
+    "estimator__criterion": ["entropy"],
+    "estimator__class_weight": ["balanced"],
+    "estimator__max_leaf_nodes": [16, 32, 64],
+    "estimator__min_samples_split": [100, 200],  # below 2 x 25 it changes nothing: each side of a split needs 25 rows
+    "estimator__min_impurity_decrease": [0.0005, 0.001],
+    "estimator__ccp_alpha": [0.001, 0.002],
+}
+
+# 2.3.8: the space of the wide randomized search (lists are sampled uniformly; a value listed
+# several times is drawn more often). Again no `estimator__max_features`, so it stays bagging.
+from scipy.stats import uniform
+
+BAG_SPACE = {
+    "n_estimators": [100, 200, 300],
+    "max_samples": uniform(0.05, 0.95),           # 5% to 100% of the rows for each tree
+    "max_features": uniform(0.2, 0.8),            # 20% to 100% of the columns for each tree
+    "bootstrap": [True, False],                   # False with max_samples < 1 is "pasting"
+    "bootstrap_features": [False, True],
+    "estimator__criterion": ["gini", "entropy"],
+    "estimator__min_samples_leaf": [1, 3, 5, 10, 15, 20, 25, 35, 50, 75, 100],
+    "estimator__max_depth": [None, 3, 4, 6, 8, 12],
+    "estimator__max_leaf_nodes": [None, 16, 32, 64, 128],
+    "estimator__min_impurity_decrease": [0.0, 0.0, 0.0, 1e-4, 5e-4],
+    "estimator__ccp_alpha": [0.0, 0.0, 0.0, 1e-4, 5e-4, 1e-3],
+    "estimator__class_weight": [None, None, "balanced"],
+}
+BAG_N_ITER = 250  # combinations tried in each outer fold (x 2 to 4 inner folds x 8 outer folds)
+
+
+def randomness_check(bag):
+    """Where the randomness of a fitted BaggingClassifier comes from, to tell it apart from a random forest.
+
+    A random forest draws a new subset of columns at EVERY split (tree max_features < all columns).
+    Bagging resamples rows for each tree and, with its own max_features < 1, gives each tree one fixed
+    subset of columns; inside the tree every split may use all of that tree's columns."""
+    trees = bag.estimators_
+    n_cols = bag.n_features_in_
+    return pd.Series({
+        "columns in the data": n_cols,
+        "columns given to each tree": sorted({len(f) for f in bag.estimators_features_}),
+        "columns tried at each split (tree max_features)": sorted({str(t.max_features) for t in trees}),
+        "rows drawn with replacement (bootstrap)": bag.bootstrap,
+        "different column subsets across trees": len({tuple(sorted(f)) for f in bag.estimators_features_}),
+        "is a random forest (new columns at every split)": any(t.max_features not in (None, 1.0) for t in trees),
+    })
+
 
 def make_bagging(n_jobs=-1, **params):
     """Bagged decision trees, with no preprocessing step of their own.
@@ -285,8 +335,13 @@ def one_at_a_time(sweeps, base=None):
     return {setting_label(name, v): {**base, name: v} for name, values in sweeps.items() for v in values}
 
 
-def nested_search(fold_data, model, param_grid, calibration="none", thresholds=THRESHOLDS, n_jobs=-1):
+def nested_search(fold_data, model, param_grid, calibration="none", thresholds=THRESHOLDS, n_jobs=-1,
+                  n_iter=None, scoring="f1"):
     """`nested_logreg` for any model, with a probability calibration inside the procedure.
+
+    With `n_iter`, `param_grid` is a space to sample from (lists and scipy distributions) and a
+    randomized search tries `n_iter` combinations of it in each outer fold instead of the whole grid.
+    `scoring` is what the inner search ranks the combinations by (scikit-learn scorer name).
 
     In each outer fold, using the inner folds only: the grid search chooses the settings, the
     calibrator (`fit_calibrator`) is fitted on the inner validation probabilities of those settings,
@@ -301,7 +356,12 @@ def nested_search(fold_data, model, param_grid, calibration="none", thresholds=T
     for d in fold_data:
         X_tr, y_tr, X_va, y_va = d["X_tr"], d["y_tr"], d["X_va"], d["y_va"]
         cv = ss.inner_splits(X_tr, y_tr)
-        search = GridSearchCV(model, param_grid, scoring="f1", cv=cv, n_jobs=n_jobs).fit(X_tr, y_tr)
+        if n_iter is None:
+            search = GridSearchCV(model, param_grid, scoring=scoring, cv=cv, n_jobs=n_jobs)
+        else:
+            search = RandomizedSearchCV(model, param_grid, n_iter=n_iter, scoring=scoring, cv=cv,
+                                        n_jobs=n_jobs, random_state=pp.RANDOM_STATE)
+        search.fit(X_tr, y_tr)
         searches.append(search)
         rows_in, p_in = inner_probabilities(search.best_estimator_, X_tr, y_tr, cv, n_jobs=n_jobs)
         y_in = y_tr.iloc[rows_in].to_numpy()
@@ -313,9 +373,9 @@ def nested_search(fold_data, model, param_grid, calibration="none", thresholds=T
         rows.append({
             "fold": d["id"] + 1,
             "inner folds": len(cv),
-            **{short_name(k): v for k, v in search.best_params_.items()},
+            **{short_name(k): (round(v, 3) if isinstance(v, float) else v) for k, v in search.best_params_.items()},
             "threshold": t,
-            "inner F1": search.best_score_,
+            ("inner F1" if scoring == "f1" else f"inner {scoring}"): search.best_score_,
             "train F1": f1_score(y_tr, p_tr >= t),
             "F1 (0.5)": f1_score(y_va, p_va >= 0.5),
             "F1": f1_score(y_va, p_va >= t),
@@ -356,10 +416,11 @@ def threshold_check(fold_data, make_model, thresholds=THRESHOLDS):
     return pd.DataFrame(rows).set_index("fold"), curves
 
 
-def search_table(search, top=5):
-    """`search_ranking` for any grid: the best combinations of one grid search, by mean inner F1."""
+def search_table(search, top=5, label="inner F1"):
+    """`search_ranking` for any grid: the best combinations of one search, by its mean inner score
+    (`label` names that score: F1 unless the search was ranked by another one)."""
     res = search.cv_results_
     table = pd.DataFrame([{short_name(k): v for k, v in p.items()} for p in res["params"]])
-    table["inner F1"], table["inner F1 sd"] = res["mean_test_score"], res["std_test_score"]
-    return table.nlargest(top, "inner F1").reset_index(drop=True)
+    table[label], table[f"{label} sd"] = res["mean_test_score"], res["std_test_score"]
+    return table.nlargest(top, label).reset_index(drop=True)
     
