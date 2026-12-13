@@ -1,4 +1,4 @@
-"""Tuning building blocks for notebook 04 (Group 12)."""
+"""Tuning building blocks for notebook 04."""
 import numpy as np
 import pandas as pd
 from sklearn.metrics import balanced_accuracy_score, f1_score, roc_auc_score
@@ -28,7 +28,7 @@ def as_results(table, instrument="LogReg"):
     return {"F1": {instrument: table["F1"].to_numpy()}, "AUC": {instrument: table["AUC"].to_numpy()}}
 
 
-    # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 # 2.1.2: one hyperparameter at a time
 # --------------------------------------------------------------------------
 import project_setup as pp
@@ -148,7 +148,7 @@ def search_ranking(search, top=5):
     }).nlargest(top, "inner F1").reset_index(drop=True)
 
 
-    # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
 # 2.1.4: probability calibration (calibrator fitted on the inner folds only)
 # --------------------------------------------------------------------------
 from sklearn.isotonic import IsotonicRegression
@@ -273,7 +273,7 @@ BAG_GRID = {  # the values kept after 2.3.2 (36 combinations); n_estimators is f
 }
 BAG_CANDIDATE = {"n_estimators": BAG_N_ESTIMATORS, "estimator__min_samples_leaf": 25}  # best single change of 2.3.2
 
-# 2.3.7: settings of the tree itself, one at a time on top of BAG_CANDIDATE.
+# 2.3.2: settings of the tree itself, one at a time on top of BAG_CANDIDATE.
 # `estimator__max_features` is left out on purpose: drawing the columns again at every split is what
 # turns bagged trees into a random forest. Bagging's own `max_features` draws them once per tree.
 BAG_TREE_SWEEPS = {  # the defaults (gini, no class weights, no other limit) are BAG_CANDIDATE itself
@@ -285,7 +285,7 @@ BAG_TREE_SWEEPS = {  # the defaults (gini, no class weights, no other limit) are
     "estimator__ccp_alpha": [0.001, 0.002],
 }
 
-# 2.3.8: the space of the wide randomized search (lists are sampled uniformly; a value listed
+# 2.3.5: the space of the wide randomized search (lists are sampled uniformly; a value listed
 # several times is drawn more often). Again no `estimator__max_features`, so it stays bagging.
 from scipy.stats import uniform
 
@@ -304,24 +304,6 @@ BAG_SPACE = {
     "estimator__class_weight": [None, None, "balanced"],
 }
 BAG_N_ITER = 250  # combinations tried in each outer fold (x 2 to 4 inner folds x 8 outer folds)
-
-
-def randomness_check(bag):
-    """Where the randomness of a fitted BaggingClassifier comes from, to tell it apart from a random forest.
-
-    A random forest draws a new subset of columns at EVERY split (tree max_features < all columns).
-    Bagging resamples rows for each tree and, with its own max_features < 1, gives each tree one fixed
-    subset of columns; inside the tree every split may use all of that tree's columns."""
-    trees = bag.estimators_
-    n_cols = bag.n_features_in_
-    return pd.Series({
-        "columns in the data": n_cols,
-        "columns given to each tree": sorted({len(f) for f in bag.estimators_features_}),
-        "columns tried at each split (tree max_features)": sorted({str(t.max_features) for t in trees}),
-        "rows drawn with replacement (bootstrap)": bag.bootstrap,
-        "different column subsets across trees": len({tuple(sorted(f)) for f in bag.estimators_features_}),
-        "is a random forest (new columns at every split)": any(t.max_features not in (None, 1.0) for t in trees),
-    })
 
 
 def make_bagging(n_jobs=-1, **params):
@@ -436,26 +418,9 @@ def threshold_check(fold_data, make_model, thresholds=THRESHOLDS):
 
 
 # --------------------------------------------------------------------------
-# 2.3.3: the threshold read from the ROC curve (Youden's J) and from the precision-recall curve (F1)
+# 2.3.3: the threshold swept on the out-of-time predictions (ROC rule: Youden's J; precision-recall rule: F1)
 # --------------------------------------------------------------------------
-from sklearn.metrics import precision_recall_curve, roc_curve
-
 THRESHOLD_GRID = np.round(np.arange(0.20, 0.81, 0.01), 2)  # one step moves about 1.5% of the customers
-
-
-def youden_threshold(y_true, proba):
-    """The exact maximum of Youden's J = TPR - FPR on the ROC curve (every distinct probability is a candidate)."""
-    fpr, tpr, cuts = roc_curve(y_true, proba)
-    keep = np.isfinite(cuts)                          # the first point of the curve (cut-off = inf) predicts no 1
-    return float(cuts[keep][np.argmax((tpr - fpr)[keep])])
-
-
-def pr_f1_threshold(y_true, proba):
-    """The exact maximum of F1 = 2PR / (P + R) on the precision-recall curve (every distinct probability is a candidate)."""
-    precision, recall, cuts = precision_recall_curve(y_true, proba)
-    p, r = precision[:-1], recall[:-1]                # the last point (P = 1, R = 0) has no cut-off
-    f1 = np.divide(2 * p * r, p + r, out=np.zeros_like(p), where=(p + r) > 0)
-    return float(cuts[np.argmax(f1)])
 
 
 def threshold_scores(y_true, proba, t):
@@ -492,7 +457,7 @@ def best_cut(sweep, metric):
 
 
 def best_f1(estimator, X, y, thresholds=THRESHOLD_GRID):
-    """A scorer for a search (2.3.7): the highest F1 of the model over the thresholds, on one inner fold.
+    """A scorer for a search (2.3.5): the highest F1 of the model over the thresholds, on one inner fold.
 
     scoring="f1" scores every model at 0.5, where a model that says "yes" to almost everyone already gets
     the F1 of the always-positive baseline. Here every model is scored at its own best threshold, as the
@@ -506,18 +471,6 @@ def best_f1(estimator, X, y, thresholds=THRESHOLD_GRID):
     return float((2 * tp / np.maximum(2 * tp + fp + fn, 1)).max())
 
 
-def searches_at_threshold(fold_data, searches, threshold):
-    """The model chosen by the search of each outer fold (refitted on its training rows), scored on the
-    validation block at one fixed threshold: one row per outer fold, in the layout of `score_folds`."""
-    rows = []
-    for d, search in zip(fold_data, searches):
-        p_va = search.best_estimator_.predict_proba(d["X_va"])[:, 1]
-        rows.append({"fold": d["id"] + 1, "F1": f1_score(d["y_va"], p_va >= threshold),
-                     "AUC": roc_auc_score(d["y_va"], p_va),
-                     "balanced accuracy": balanced_accuracy_score(d["y_va"], p_va >= threshold)})
-    return pd.DataFrame(rows).set_index("fold")
-
-
 def search_table(search, top=5, label="inner F1"):
     """`search_ranking` for any grid: the best combinations of one search, by its mean inner score
     (`label` names that score: F1 unless the search was ranked by another one)."""
@@ -526,9 +479,9 @@ def search_table(search, top=5, label="inner F1"):
     table["inner F1"], table["inner F1 sd"] = res["mean_test_score"], res["std_test_score"]
     return table.nlargest(top, "inner F1").reset_index(drop=True)
 
-#------------
-# 2.2.4. Bagging
-# -----------
+# --------------------------------------------------------------------------
+# 2.4: boosting
+# --------------------------------------------------------------------------
 
 ADA_SWEEPS = {
     "n_estimators": [1, 5, 10, 30, 50, 70, 90, 110, 130, 150],
@@ -618,14 +571,13 @@ def nested_random_search(
 # The shared pipeline of every model, and how a tuning log describes it (read by notebook 06)
 # --------------------------------------------------------------------------
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import (AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier,
-                              RandomForestClassifier)
+from sklearn.ensemble import AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 
 SPEC_KEYS = ("estimator", "params", "feature_selection", "scaler", "threshold", "calibration")
 ESTIMATORS = {cls.__name__: cls for cls in (
-    LogisticRegression, KNeighborsClassifier, DecisionTreeClassifier, BaggingClassifier, RandomForestClassifier,
+    LogisticRegression, KNeighborsClassifier, DecisionTreeClassifier, BaggingClassifier,
     AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier)}
 
 
