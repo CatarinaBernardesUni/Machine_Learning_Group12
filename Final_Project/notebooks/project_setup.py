@@ -127,6 +127,9 @@ STRUCTURAL_MIN_HISTORY = {   # prior purchases a statistic needs in order to exi
 }
 FILL_FROM_CUSTOMER = ["payment_type", "salesperson", "transport_method"]
 FILL_FROM_MODE = ["warehouse"]
+# a level the training rows never had is replaced by the customer's last known level: commercial_zone is a
+# customer attribute (0.7% of customers ever change it)
+UNSEEN_FROM_CUSTOMER = ["commercial_zone"]
 MIN_CUSTOMERS_PER_REGION = 10
 
 
@@ -145,6 +148,7 @@ def fit_cleaner(train_df, clients_df):
                         / train_df.loc[positive_cost, "Total Liquido"]).median(),
         "custo_median": train_df.loc[positive_cost, "Custo"].median(),
         "modes": {c: train_df[c].mode()[0] for c in FILL_FROM_CUSTOMER + FILL_FROM_MODE},
+        "levels": {c: train_df[c].dropna().unique().tolist() for c in UNSEEN_FROM_CUSTOMER},
         "regions_kept": region_counts[region_counts >= MIN_CUSTOMERS_PER_REGION].index.tolist(),
     }
 
@@ -253,6 +257,12 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
             raise ValueError(f"unknown cat_fill option: {cat_fill!r}")
     for col in FILL_FROM_MODE:
         c[col] = c[col].fillna(params["modes"][col])
+
+    # levels never seen in the training rows (query rows only): the customer's last known level, when there is one;
+    # a customer with no earlier purchase keeps the new level, which the encoder treats as unseen
+    for col in UNSEEN_FROM_CUSTOMER:
+        unseen = c["_query"] & c[col].notna() & ~c[col].isin(params["levels"][col])
+        c[col] = c[col].mask(unseen, earlier(c[col]).where(lambda s: s.isin(params["levels"][col]))).fillna(c[col])
 
     # customer fields from clientes.csv: region grouped (blank / rare -> "Other")
     customer_fields = clients_df.set_index(CUSTOMER)[["customer_since_year", "commercial_region"]].copy()
