@@ -203,11 +203,11 @@ def calibration_folds(fold_data, make_model, methods=CALIBRATIONS):
     return pd.DataFrame(rows), pooled
 
 
-def paired_vs(table, column, reference, method):
+def paired_vs(table, column, reference, method, by="calibration"):
     """Mean paired difference (method - reference) of one score over the folds, its SEM,
-    and in how many folds the method is lower than the reference."""
-    a = table[table["calibration"] == method].set_index("fold")[column]
-    b = table[table["calibration"] == reference].set_index("fold")[column]
+    and in how many folds the method is lower than the reference. `by` is the column that names the methods."""
+    a = table[table[by] == method].set_index("fold")[column]
+    b = table[table[by] == reference].set_index("fold")[column]
     d = (a - b).to_numpy()
     return d.mean(), pp.sem(d), int((d < 0).sum())
 
@@ -394,7 +394,7 @@ def nested_search(fold_data, model, param_grid, calibration="none", thresholds=T
             "inner folds": len(cv),
             **{short_name(k): (round(v, 3) if isinstance(v, float) else v) for k, v in search.best_params_.items()},
             "threshold": t,
-            ("inner F1" if scoring == "f1" else f"inner {scoring}"): search.best_score_,
+            ("inner F1" if scoring == "f1" else f"inner {getattr(scoring, '__name__', scoring)}"): search.best_score_,
             "train F1": f1_score(y_tr, p_tr >= t),
             "F1 (0.5)": f1_score(y_va, p_va >= 0.5),
             "F1": f1_score(y_va, p_va >= t),
@@ -433,6 +433,89 @@ def threshold_check(fold_data, make_model, thresholds=THRESHOLDS):
     curves = {name: pd.DataFrame(c, index=thresholds).T.rename_axis("fold")
               for name, c in (("inner", inner), ("outer", outer))}
     return pd.DataFrame(rows).set_index("fold"), curves
+
+
+# --------------------------------------------------------------------------
+# 2.3.3: the threshold read from the ROC curve (Youden's J) and from the precision-recall curve (F1)
+# --------------------------------------------------------------------------
+from sklearn.metrics import precision_recall_curve, roc_curve
+
+THRESHOLD_GRID = np.round(np.arange(0.20, 0.81, 0.01), 2)  # one step moves about 1.5% of the customers
+
+
+def youden_threshold(y_true, proba):
+    """The exact maximum of Youden's J = TPR - FPR on the ROC curve (every distinct probability is a candidate)."""
+    fpr, tpr, cuts = roc_curve(y_true, proba)
+    keep = np.isfinite(cuts)                          # the first point of the curve (cut-off = inf) predicts no 1
+    return float(cuts[keep][np.argmax((tpr - fpr)[keep])])
+
+
+def pr_f1_threshold(y_true, proba):
+    """The exact maximum of F1 = 2PR / (P + R) on the precision-recall curve (every distinct probability is a candidate)."""
+    precision, recall, cuts = precision_recall_curve(y_true, proba)
+    p, r = precision[:-1], recall[:-1]                # the last point (P = 1, R = 0) has no cut-off
+    f1 = np.divide(2 * p * r, p + r, out=np.zeros_like(p), where=(p + r) > 0)
+    return float(cuts[np.argmax(f1)])
+
+
+def threshold_scores(y_true, proba, t):
+    """F1, precision, recall, specificity, Youden's J and balanced accuracy of the predictions proba >= t."""
+    y_true = np.asarray(y_true).astype(int)
+    pred = (np.asarray(proba) >= t).astype(int)
+    tp, fp = int(((pred == 1) & (y_true == 1)).sum()), int(((pred == 1) & (y_true == 0)).sum())
+    fn, tn = int(((pred == 0) & (y_true == 1)).sum()), int(((pred == 0) & (y_true == 0)).sum())
+    recall, specificity = tp / max(tp + fn, 1), tn / max(tn + fp, 1)
+    precision = tp / max(tp + fp, 1)
+    return {"F1": f1_score(y_true, pred), "precision": precision, "recall": recall, "specificity": specificity,
+            "Youden's J": recall + specificity - 1, "balanced accuracy": (recall + specificity) / 2,
+            "share predicted 1": pred.mean()}
+
+
+def out_of_time_probabilities(fold_data, make_model):
+    """Fit on the training rows of each outer fold and predict its validation block (the next period).
+
+    Returns one (labels, probabilities) pair per outer fold: every validation row is predicted once,
+    by a model that has seen only earlier periods, as the final model will predict the test period."""
+    return [(d["y_va"].to_numpy(), make_model().fit(d["X_tr"], d["y_tr"]).predict_proba(d["X_va"])[:, 1])
+            for d in fold_data]
+
+
+def threshold_sweep(fold_probs, thresholds=THRESHOLD_GRID):
+    """`threshold_scores` of every threshold on every validation block: one row per (fold, threshold)."""
+    return pd.DataFrame([{"fold": k + 1, "threshold": t, **threshold_scores(y, p, t)}
+                         for k, (y, p) in enumerate(fold_probs) for t in thresholds])
+
+
+def best_cut(sweep, metric):
+    """The threshold of `threshold_sweep` with the highest mean of `metric` over the folds."""
+    return float(sweep.groupby("threshold")[metric].mean().idxmax())
+
+
+def best_f1(estimator, X, y, thresholds=THRESHOLD_GRID):
+    """A scorer for a search (2.3.7): the highest F1 of the model over the thresholds, on one inner fold.
+
+    scoring="f1" scores every model at 0.5, where a model that says "yes" to almost everyone already gets
+    the F1 of the always-positive baseline. Here every model is scored at its own best threshold, as the
+    final model will be (2.3.3), so it is judged by the top of its precision-recall curve."""
+    proba = estimator.predict_proba(X)[:, 1]
+    y = np.asarray(y).astype(bool)
+    pred = proba[None, :] >= np.asarray(thresholds)[:, None]   # one row per threshold
+    tp = (pred & y).sum(axis=1)
+    fp = (pred & ~y).sum(axis=1)
+    fn = y.sum() - tp
+    return float((2 * tp / np.maximum(2 * tp + fp + fn, 1)).max())
+
+
+def searches_at_threshold(fold_data, searches, threshold):
+    """The model chosen by the search of each outer fold (refitted on its training rows), scored on the
+    validation block at one fixed threshold: one row per outer fold, in the layout of `score_folds`."""
+    rows = []
+    for d, search in zip(fold_data, searches):
+        p_va = search.best_estimator_.predict_proba(d["X_va"])[:, 1]
+        rows.append({"fold": d["id"] + 1, "F1": f1_score(d["y_va"], p_va >= threshold),
+                     "AUC": roc_auc_score(d["y_va"], p_va),
+                     "balanced accuracy": balanced_accuracy_score(d["y_va"], p_va >= threshold)})
+    return pd.DataFrame(rows).set_index("fold")
 
 
 def search_table(search, top=5, label="inner F1"):
