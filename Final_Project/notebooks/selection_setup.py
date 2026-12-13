@@ -419,6 +419,26 @@ def prepare_fold_data(folds, clients_df, config):
     return data
 
 
+def select_fold_data(fold_data, strategy):
+    """`fold_data` with only the columns `strategy` keeps, the strategy fitted once on each outer training fold.
+
+    This is the selection step of the shared pipeline (selection -> scaler -> model,
+    `tuning_setup.make_pipeline`), done once per outer fold instead of inside every fit. The strategy is
+    fitted on the same training rows as it would be inside the pipeline, so a model fitted on these columns
+    gives the same outer-fold scores as the whole pipeline (the scaler works column by column, so choosing
+    the columns first changes none of its values). Inner folds (grid searches, thresholds, calibration)
+    reuse the columns chosen on the whole outer training fold.
+    Each fold also keeps its fitted strategy (`strategy`) and the kept columns (`columns`).
+    """
+    from sklearn.base import clone
+    out = []
+    for d in fold_data:
+        fitted = clone(strategy).fit(d["X_tr"], d["y_tr"])
+        cols = list(fitted.get_feature_names_out())
+        out.append({**d, "X_tr": d["X_tr"][cols], "X_va": d["X_va"][cols], "columns": cols, "strategy": fitted})
+    return out
+
+
 def _new_results(arms):
     return {a: {"F1": {"LogReg": [], "HistGB": []}, "AUC": {"LogReg": [], "HistGB": []}, "widths": []} for a in arms}
 

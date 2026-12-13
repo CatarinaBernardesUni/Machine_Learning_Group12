@@ -1,19 +1,21 @@
 {
   "model": {
-    "n_neighbors": 61,
-    "p": 1,
-    "weights": "distance",
+    "estimator": "KNeighborsClassifier",
+    "params": {
+      "n_neighbors": 61,
+      "p": 1,
+      "weights": "distance"
+    },
+    "feature_selection": null,
+    "scaler": "minmax",
     "threshold": 0.5,
-    "calibration": "none",
-    "feature_selection": "FeatureSelectionStrategy",
-    "redundancy": 0.98,
-    "scaler": "minmax"
+    "calibration": "none"
   },
   "decisions": [
     {
-      "decision": "retain feature selection",
-      "section": "2.2.1 and 2.2.4",
-      "reason": "feature selection is fitted once per outer training fold, allowing all eight outer folds to be retained"
+      "decision": "all columns, no feature selection",
+      "section": "3.1",
+      "reason": "with the final settings the selection of notebook 03 lost 0.0071 F1 and 0.0122 AUC against all columns (1.7 and 1.6 SEM): no gain, so it is left out"
     },
     {
       "decision": "61 neighbours, Manhattan distance and distance weighting",
@@ -32,11 +34,11 @@
     }
   ],
   "scores": {
-    "F1": 0.7409,
-    "AUC": 0.7687,
-    "balanced accuracy": 0.6954,
-    "Brier": 0.1942,
-    "nested F1": 0.742,
-    "nested AUC": 0.7736
+    "F1": 0.7483,
+    "AUC": 0.7819,
+    "balanced accuracy": 0.7007,
+    "Brier": 0.1894,
+    "nested F1": 0.7421,
+    "nested AUC": 0.7774
   }
 }

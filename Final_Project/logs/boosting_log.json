@@ -1,22 +1,21 @@
 {
   "model": {
-    "algorithm": "AdaBoostClassifier",
-    "base estimator": "DecisionTreeClassifier",
-    "max_depth": 1,
-    "n_estimators": 110,
-    "learning_rate": 0.5,
-    "threshold": 0.5,
-    "calibration": "none",
-    "feature_selection": "none (all columns)",
+    "estimator": "AdaBoostClassifier",
+    "params": {
+      "learning_rate": 0.5,
+      "n_estimators": 110,
+      "random_state": 2026
+    },
+    "feature_selection": null,
     "scaler": "none",
-    "imputer": "median",
-    "random_state": 2026
+    "threshold": 0.5,
+    "calibration": "none"
   },
   "decisions": [
     {
-      "decision": "retain all features, no scaling, median imputation",
-      "section": "2.4.1",
-      "reason": "tree-based models do not require scaling; median imputation handles remaining missing values"
+      "decision": "the shared pipeline: all columns, no scaling",
+      "section": "2.4.1 and 3.1",
+      "reason": "the selection of notebook 03 changed nothing for the final AdaBoost (+0.0012 F1, -0.0009 AUC, within 2 SEM), so it is left out; tree-based models do not require scaling; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "AdaBoost with decision stumps",

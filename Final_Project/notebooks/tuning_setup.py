@@ -219,7 +219,14 @@ from pathlib import Path
 
 
 def write_tuning_log(path, model, decisions, scores):
-    """Save the final model settings, the decisions (each with a stated reason) and its scores as JSON."""
+    """Save the final model settings, the decisions (each with a stated reason) and its scores as JSON.
+
+    `model` is the pipeline description made by `model_spec` (the same keys for every algorithm),
+    which notebook 06 turns back into the pipeline with `pipeline_from_spec`.
+    """
+    missing = [k for k in SPEC_KEYS if k not in model]
+    if missing:
+        raise ValueError(f"the model description lacks {missing}: build it with model_spec()")
     for d in decisions:
         if not str(d.get("reason", "")).strip():
             raise ValueError(f"decision {d.get('decision')!r} has no stated reason")
@@ -320,9 +327,9 @@ def randomness_check(bag):
 def make_bagging(n_jobs=-1, **params):
     """Bagged decision trees, with no preprocessing step of their own.
 
+    It is the model step of the shared pipeline (`make_pipeline`, scaler="none"): fitted on the columns
+    of `selection_setup.select_fold_data`, the feature selection has already been applied.
     No scaler: a tree only compares values inside one column, so scaling changes nothing.
-    No imputer: the trees accept missing values (scikit-learn >= 1.3); a missing value never
-    seen in training goes down the branch that held the most training rows.
     `params` use the BaggingClassifier names; a setting of the trees starts with `estimator__`
     (e.g. `estimator__min_samples_leaf=10`). With no params it is scikit-learn's default bagging.
     `n_jobs` spreads the trees of ONE fit over the cores: -1 when fits run one after another,
@@ -523,3 +530,118 @@ def nested_random_search(
         })
 
     return pd.DataFrame(rows).set_index("fold"), searches
+
+# --------------------------------------------------------------------------
+# The shared pipeline of every model, and how a tuning log describes it (read by notebook 06)
+# --------------------------------------------------------------------------
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import (AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier,
+                              RandomForestClassifier)
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
+
+SPEC_KEYS = ("estimator", "params", "feature_selection", "scaler", "threshold", "calibration")
+ESTIMATORS = {cls.__name__: cls for cls in (
+    LogisticRegression, KNeighborsClassifier, DecisionTreeClassifier, BaggingClassifier, RandomForestClassifier,
+    AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier)}
+
+
+def make_pipeline(estimator=None, scaler="none", select=None):
+    """The pipeline of every model, as agreed in notebooks 02 and 03:
+
+        feature selection (optional) -> scaler on the non-binary columns (optional) -> estimator
+
+    `select`  a `FeatureSelectionStrategy`, fitted inside `fit` on the training rows (deployment), or None:
+              no selection, or the columns were already chosen on the same training rows
+              (`selection_setup.select_fold_data`, used in notebook 04 so the strategy is fitted once per fold).
+    `scaler`  a name of `project_setup.SCALERS`: the preprocessing log's scaler for scale-sensitive models,
+              "none" for trees (a tree compares values inside one column, so scaling changes nothing).
+    No imputer: the preprocessing leaves no missing value (preprocessing log), so none is filled silently.
+    With `estimator=None` it is only the preprocessing steps (used to transform the KNN folds once).
+    """
+    steps = []
+    if select is not None:
+        steps.append(("select", select))
+    if pp.SCALERS[scaler] is not None:
+        steps.append(("scale", ColumnTransformer([("s", pp.SCALERS[scaler](), pp._non_binary)],
+                                                 remainder="passthrough",
+                                                 verbose_feature_names_out=False).set_output(transform="pandas")))
+    if estimator is not None:
+        steps.append(("model", estimator))
+    return Pipeline(steps)
+
+
+def _plain(value):
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def _same(a, b):
+    """Equal settings (True is not 1; two NaN are equal)."""
+    a, b = _plain(a), _plain(b)
+    if a is b:
+        return True
+    if isinstance(a, bool) or isinstance(b, bool):
+        return False
+    try:
+        return bool(a == b) or (a != a and b != b)
+    except (TypeError, ValueError):
+        return False
+
+
+def _changed_params(est):
+    """The settings of `est` that differ from the defaults of its class; a nested estimator (e.g. the trees
+    of a bagging) is stored by its class name and its own changed settings as `name__setting`."""
+    defaults = type(est)().get_params(deep=False)
+    out = {}
+    for name, value in est.get_params(deep=False).items():
+        if hasattr(value, "get_params"):
+            out[name] = type(value).__name__
+            out.update({f"{name}__{k}": v for k, v in _changed_params(value).items()})
+        elif not _same(value, defaults.get(name)):
+            out[name] = _plain(value)
+    return out
+
+
+def make_estimator(name, params):
+    """The estimator `model_spec` described: class name + changed settings (nested ones as `name__setting`)."""
+    top = {k: v for k, v in params.items() if "__" not in k}
+    for k, v in top.items():
+        if k.endswith("estimator") and isinstance(v, str) and v in ESTIMATORS:
+            top[k] = ESTIMATORS[v]()
+    return ESTIMATORS[name](**top).set_params(**{k: v for k, v in params.items() if "__" in k})
+
+
+def model_spec(estimator, *, scaler, feature_selection=None, threshold=0.5, calibration="none"):
+    """The "model" part of a tuning log: the pipeline of `make_pipeline` as plain JSON values.
+
+    `estimator`          the unfitted scikit-learn model that was scored; only the settings that differ
+                         from the defaults of its class are stored
+    `scaler`             "minmax" (preprocessing log) or "none" (trees)
+    `feature_selection`  the strategy of the selection log (`FeatureSelectionStrategy` or its `spec()`), or None
+    `threshold`, `calibration`  how its probabilities become 0/1 predictions
+    Every log has the same keys (`SPEC_KEYS`), so notebook 06 rebuilds any model with `pipeline_from_spec`.
+    The description is checked here: rebuilding the estimator from it must give the very same settings.
+    """
+    if hasattr(feature_selection, "spec"):
+        feature_selection = feature_selection.spec()
+    spec = {"estimator": type(estimator).__name__, "params": _changed_params(estimator),
+            "feature_selection": None if feature_selection is None else dict(feature_selection),
+            "scaler": scaler, "threshold": float(threshold), "calibration": calibration}
+    json.dumps(spec)  # plain JSON values only
+    rebuilt = make_estimator(spec["estimator"], spec["params"]).get_params(deep=True)
+    for k, v in estimator.get_params(deep=True).items():
+        if not hasattr(v, "get_params") and not _same(v, rebuilt[k]):
+            raise ValueError(f"{k}: the description rebuilds {rebuilt[k]!r} instead of {v!r}")
+    return spec
+
+
+def pipeline_from_spec(spec, preselected=False):
+    """The pipeline a tuning log describes (`model_spec`), unfitted.
+
+    With `preselected=True` the selection step is left out, for data whose columns were already chosen
+    on the same training rows (`selection_setup.select_fold_data`).
+    """
+    select = None
+    if spec["feature_selection"] and not preselected:
+        select = ss.build_strategy(spec["feature_selection"])
+    return make_pipeline(make_estimator(spec["estimator"], spec["params"]), spec["scaler"], select)

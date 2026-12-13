@@ -12,7 +12,6 @@ import pandas as pd
 
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score, roc_auc_score
 from sklearn.model_selection import GroupKFold, TimeSeriesSplit
@@ -162,10 +161,14 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
 
     When `history` is given, the rows of `df` are QUERY rows: they receive values
     but are never a source for any lookup, so a validation or test row is only
-    ever filled from earlier training/history rows. When `history` is None (the
-    training part itself) rows are sources for the LATER rows of the same
-    customer, never for themselves. Every lookup is backward in time
-    (shift(1) / closed="left") and no target value is used.
+    ever filled from earlier training/history rows. The one exception is the
+    purchase DATE: the gap to the previous purchase is measured to the customer's
+    previous purchase wherever it is, including an earlier row of the same
+    validation/test block (a date is known once the purchase has happened; it
+    carries no target). When `history` is None (the training part itself) rows
+    are sources for the LATER rows of the same customer, never for themselves.
+    Every lookup is backward in time (shift(1) / closed="left") and no target
+    value is used.
     """
     if history is None:
         ctx, query = df, pd.Series(False, index=df.index)
@@ -198,7 +201,9 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
 
     # blanks that must exist are rebuilt with the exact relations found in 01
     tenure, ds, mg = c["customer_tenure_days"], c["days_since_previous_purchase"], c["prior_mean_gap_days"]
-    gap_to_previous = (c[DATE] - earlier(c[DATE])).dt.days
+    # every earlier purchase date counts, query rows included: skipping a previous purchase in the same
+    # validation/test block left the gap blank or measured it to an older purchase (preprocessing log)
+    gap_to_previous = (c[DATE] - c[DATE].groupby(cust).shift(1)).dt.days
     ds_fill = np.select([k.eq(1), k.ge(2) & mg.notna()],
                         [tenure, tenure - mg * (k - 1)], default=gap_to_previous)
     c["days_since_previous_purchase"] = ds.where(ds.notna() | k.eq(0),
@@ -554,6 +559,7 @@ class PrepConfig:
     short_history: bool = True # is_first_purchase, history_lt_2, history_lt_3
     years_as_customer: bool = True
     has_desc_global: bool = True
+    customer_since_year: bool = True # the joining year from clientes.csv (a calendar value)
     ratio_groups: tuple = () # new candidates: rhythm / activity_shares / price_margin
     outliers: str = "log1p (monetary + time)"
     encoding: str = "baseline"
@@ -605,6 +611,8 @@ def preprocess(train_df, apply_df, history_df, clients_df, config=PrepConfig(),
     ap_enc = enc.transform(ap)
     if not config.custo_flag:
         tr_enc, ap_enc = tr_enc.drop(columns="custo_unknown"), ap_enc.drop(columns="custo_unknown")
+    if not config.customer_since_year: # dropped last: years_as_customer is built from it
+        tr_enc, ap_enc = tr_enc.drop(columns="customer_since_year"), ap_enc.drop(columns="customer_since_year")
     return tr_enc, ap_enc
 
 
@@ -625,8 +633,12 @@ def _non_binary(frame):
 
 
 def make_logreg(scaler="robust"):
-    """Median imputer (safety net) -> scaler on the non-binary columns -> logistic regression."""
-    steps = [("impute", SimpleImputer(strategy="median").set_output(transform="pandas"))]
+    """Scaler on the non-binary columns -> logistic regression.
+
+    No imputer: `preprocess` leaves no missing value in the training, validation or test rows, and a
+    model must not fill one silently. If one ever appears, the fit fails and the preprocessing is fixed.
+    """
+    steps = []
     if SCALERS[scaler] is not None:
         steps.append(("scale", ColumnTransformer([("s", SCALERS[scaler](), _non_binary)],
                                                  remainder="passthrough",

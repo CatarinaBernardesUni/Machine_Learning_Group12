@@ -1,14 +1,14 @@
 {
   "model": {
-    "penalty": "L2",
-    "l1_ratio": 0.0,
-    "C": 1.0,
-    "class_weight": null,
-    "fit_intercept": true,
+    "estimator": "LogisticRegression",
+    "params": {
+      "max_iter": 20000,
+      "random_state": 2026
+    },
+    "feature_selection": null,
+    "scaler": "minmax",
     "threshold": 0.5,
-    "calibration": "none",
-    "feature_selection": "none (all columns)",
-    "scaler": "minmax"
+    "calibration": "none"
   },
   "decisions": [
     {

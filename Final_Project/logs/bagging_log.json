@@ -1,24 +1,23 @@
 {
   "model": {
-    "base estimator": "DecisionTreeClassifier",
-    "n_estimators": 100,
-    "max_samples": 1.0,
-    "max_features": 1.0,
-    "bootstrap": true,
-    "min_samples_leaf": 25,
-    "max_depth": null,
-    "threshold": 0.5,
-    "calibration": "none",
-    "feature_selection": "none (all columns)",
+    "estimator": "BaggingClassifier",
+    "params": {
+      "estimator": "DecisionTreeClassifier",
+      "estimator__min_samples_leaf": 25,
+      "n_estimators": 100,
+      "n_jobs": -1,
+      "random_state": 2026
+    },
+    "feature_selection": null,
     "scaler": "none",
-    "imputer": "none",
-    "random_state": 2026
+    "threshold": 0.5,
+    "calibration": "none"
   },
   "decisions": [
     {
-      "decision": "keep all columns, no feature selection, no scaling and no imputer",
-      "section": "2.3",
-      "reason": "a tree compares values inside one column, so scaling changes nothing; the trees accept the 4 missing values the preprocessing leaves (validation blocks of folds 1 and 2); notebook 03 found no difference the tree models could detect with the selection strategy, and max_features already gives each tree a random subset of the columns"
+      "decision": "the shared pipeline: all columns, no scaling",
+      "section": "2.3 and 3.1",
+      "reason": "the selection of notebook 03 changed nothing for the final bagging (+0.0009 F1, -0.0001 AUC, within 2 SEM), so it is left out; a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "100 trees, not searched",
@@ -29,6 +28,21 @@
       "decision": "min_samples_leaf = 25, other settings at their defaults",
       "section": "2.3.2 and 2.3.4",
       "reason": "the best single change (F1 0.745, AUC 0.780 against 0.697 and 0.732 for fully grown trees); the nested grid search over max_samples, max_features and min_samples_leaf reached the same level (+0.0012 F1, -0.0034 AUC, both within 2 SEM)"
+    },
+    {
+      "decision": "bagging, not a random forest",
+      "section": "2.3.6",
+      "reason": "every split of every tree may use all the columns of its tree (tree max_features=None); a random forest with the same trees reached the same F1 and ROC-AUC (differences within 2 SEM)"
+    },
+    {
+      "decision": "trees at their default settings apart from min_samples_leaf",
+      "section": "2.3.7",
+      "reason": "criterion, max_leaf_nodes, min_samples_split, min_impurity_decrease and ccp_alpha changed F1 and ROC-AUC by less than 2 SEM; class_weight=balanced lowered F1 by 0.011"
+    },
+    {
+      "decision": "the wide randomized search does not replace the simple model",
+      "section": "2.3.8",
+      "reason": "250 combinations of 12 settings in each outer fold, ranked by inner ROC-AUC: F1 0.7418 and ROC-AUC 0.7823 at 0.5 (F1 0.7489 with the tuned threshold, balanced accuracy 0.666), all within 2 SEM of min_samples_leaf=25; the chosen settings differ in every fold"
     },
     {
       "decision": "threshold 0.5",
@@ -45,7 +59,7 @@
     "F1": 0.7447,
     "AUC": 0.7798,
     "balanced accuracy": 0.6971,
-    "nested F1": 0.7461,
+    "nested F1": 0.7459,
     "nested AUC": 0.7764
   }
 }

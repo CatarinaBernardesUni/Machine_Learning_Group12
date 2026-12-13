@@ -8,6 +8,7 @@
     "short_history": true,
     "years_as_customer": false,
     "has_desc_global": false,
+    "customer_since_year": true,
     "ratio_groups": [],
     "outliers": "log1p (monetary + time)",
     "encoding": "count / frequency",
@@ -27,21 +28,27 @@
       "rows_affected": 6469
     },
     {
+      "decision": "gap to the previous purchase of a validation/test row",
+      "choice": "measured to the customer's previous purchase date, including an earlier row of the same block",
+      "reason": "a validation/test row was never a source for the cleaning, so when a customer's previous purchase was in the same block the gap was left blank (2 rows, which each model then filled with its own median imputer) or measured to an older purchase (2 rows: 255 instead of 3 days, 425 instead of 63); a purchase date is known once the purchase has happened and carries no target; the values now match the cleaning of the same rows as training rows, no training or test row changes, and no missing value is left, so no model pipeline needs an imputer",
+      "rows_affected": 4
+    },
+    {
       "decision": "Custo",
       "choice": "Custo == 0 -> ratio, flag=True",
-      "reason": "486 sales record a zero cost; none of five alternatives beat ratio x Total Liquido + flag, and dropping the flag lost AUC 0.0012 or F1 0.0008 for the logistic regression",
+      "reason": "486 sales record a zero cost; none of five alternatives passes the rule against ratio x Total Liquido + flag; the fill does not matter while the flag is kept, and keeping the zero without the flag loses 0.0024 F1 (5.4 SEM) for the logistic regression",
       "rows_affected": 486
     },
     {
       "decision": "payment_type, salesperson, transport_method",
       "choice": "blank -> customer",
-      "reason": "the training mode lost 0.0073 AUC for the trees (3.0 SEM); the own level tied; the customer's last known value is also the choice argued in 01, 1.9",
+      "reason": "the training mode lost 0.0074 AUC for the trees (3.1 SEM); the own level tied; the customer's last known value is also the choice argued in 01, 1.9",
       "rows_affected": 574
     },
     {
       "decision": "19 skewed amount, time and gap columns",
       "choice": "log1p (monetary + time)",
-      "reason": "log1p beat keeping every value by 0.0226 F1 (2.9 SEM, 8 of 8 folds) for the logistic regression and the trees are indifferent; row-dropping rules lose rows and shift the target rate; no alternative passed the rule",
+      "reason": "log1p beat keeping every value by 0.0223 F1 (2.9 SEM, 8 of 8 folds) for the logistic regression and the trees are indifferent; row-dropping rules lose rows and shift the target rate; no alternative passed the rule",
       "rows_affected": 6469
     },
     {
@@ -51,15 +58,27 @@
       "rows_affected": 1413
     },
     {
+      "decision": "customer_since_year",
+      "choice": "kept",
+      "reason": "dropping it passes neither way: logistic regression F1 +0.0031 +/- 0.0036 and AUC -0.0016 +/- 0.0012, trees F1 -0.0027 +/- 0.0023 and AUC -0.0031 +/- 0.0028; unlike document_series it does not drift with the period, because the test customers also appear in train",
+      "rows_affected": 6469
+    },
+    {
+      "decision": "ratio features (rhythm, activity_shares, price_margin)",
+      "choice": "none added",
+      "reason": "no group passes the rule; activity_shares loses 0.0004 AUC (2.4 SEM) for the logistic regression and 0.0040 AUC (2.2 SEM) for the trees, and all three together lose 0.0028 F1 (2.6 SEM) for the logistic regression",
+      "rows_affected": 0
+    },
+    {
       "decision": "5 categorical columns",
       "choice": "count / frequency",
-      "reason": "count / frequency beat the baseline encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; the F1 gain of 0.0038) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target",
+      "reason": "count / frequency beat the baseline encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; the F1 gain of 0.0038) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target; under min-max (6.1) the baseline loses 0.0058 AUC (2.7 SEM) against it, so the choice does not depend on the scaler",
       "rows_affected": 6469
     },
     {
       "decision": "non-binary numeric columns",
       "choice": "minmax scaling inside the model pipeline",
-      "reason": "min-max has the best F1 (ahead of robust and standard by 2.5 and 3.8 SEM, not distinguishable from unscaled), ties on AUC and converges in 165 iterations on average against about 9357 unscaled",
+      "reason": "min-max has the best F1 at the default C = 1 and the 0.5 cut-off (ahead of robust and standard by 2.5 and 3.8 SEM, not distinguishable from unscaled), ties on AUC and converges in 165 iterations on average against about 9357 unscaled; notebook 04 (3.2) re-checks it after tuning C and the cut-off",
       "rows_affected": 6469
     }
   ]
