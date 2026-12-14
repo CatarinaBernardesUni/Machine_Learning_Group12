@@ -55,19 +55,25 @@ def sweep(fold_data, settings, scaler="minmax", threshold=0.5):
     return sweep_model(fold_data, lambda **params: logreg(scaler, **params), settings, threshold)
 
 
-def sweep_model(fold_data, make_model, settings, threshold=0.5):
-    """`sweep` for any model: `make_model(**params)` returns a fresh, unfitted model for one setting."""
-    tables = {}
-    for label, params in settings.items():
-        rows = []
-        for d in fold_data:
-            model = make_model(**params)
-            row = score_fold(model, d, threshold)
-            p_va = model.predict_proba(d["X_va"])[:, 1]
-            row["recall"] = recall_score(d["y_va"], p_va >= threshold)
-            row["precision"] = precision_score(d["y_va"], p_va >= threshold)
-            rows.append(row)
-        tables[label] = pd.DataFrame(rows).set_index("fold")
+def _sweep_row(model, d, threshold):
+    row = score_fold(model, d, threshold)
+    p_va = model.predict_proba(d["X_va"])[:, 1]
+    row["recall"] = recall_score(d["y_va"], p_va >= threshold)
+    row["precision"] = precision_score(d["y_va"], p_va >= threshold, zero_division=0)  # 0 when nobody is predicted 1
+    return row
+
+
+def sweep_model(fold_data, make_model, settings, threshold=0.5, n_jobs=None):
+    """`sweep` for any model: `make_model(**params)` returns a fresh, unfitted model for one setting.
+
+    `n_jobs` fits the (setting, fold) pairs in parallel (None: one after another, as for the bagging,
+    whose trees already use every core)."""
+    from sklearn.utils.parallel import Parallel, delayed  # carries the warning filters into the workers
+    pairs = [(label, d) for label in settings for d in fold_data]
+    rows = Parallel(n_jobs=n_jobs)(delayed(_sweep_row)(make_model(**settings[label]), d, threshold)
+                                   for label, d in pairs)
+    tables = {label: pd.DataFrame([r for (l, _), r in zip(pairs, rows) if l == label]).set_index("fold")
+              for label in settings}
     summary = pd.DataFrame({label: t.mean() for label, t in tables.items()}).T
     return summary, tables
 # --------------------------------------------------------------------------
@@ -94,7 +100,7 @@ def inner_probabilities(model, X, y, cv, n_jobs=None):
     """Validation probabilities of every inner fold (each inner validation row appears once).
 
     `n_jobs` fits the inner folds in parallel (None: one after another)."""
-    from joblib import Parallel, delayed
+    from sklearn.utils.parallel import Parallel, delayed  # carries the warning filters into the workers
     probs = Parallel(n_jobs=n_jobs)(delayed(_fit_predict)(clone(model), X, y, tr, va) for tr, va in cv)
     return np.concatenate([va for _, va in cv]), np.concatenate(probs)
 
@@ -655,6 +661,90 @@ def nested_random_search(
     return pd.DataFrame(rows).set_index("fold"), searches
 
 # --------------------------------------------------------------------------
+# 2.5: neural network (multilayer perceptron)
+# --------------------------------------------------------------------------
+from sklearn.neural_network import MLPClassifier
+from scipy.stats import loguniform
+
+MLP_SWEEPS = {  # one hyperparameter at a time on scikit-learn's default network (2.5.2); values from weeks 12 and 13
+    "hidden_layer_sizes": [(4,), (8,), (16,), (32,), (64,), (100,), (16, 16), (64, 32), (32, 64, 32)],
+    "activation": ["identity", "logistic", "tanh", "relu"],
+    "alpha": [1e-4, 1e-3, 1e-2, 0.1, 1.0, 10.0],
+    "learning_rate_init": [1e-4, 3e-4, 1e-3, 3e-3, 1e-2],
+    "batch_size": [32, 64, 200, 512],
+    "max_iter": [25, 50, 100, 200, 500],
+    "early_stopping": [False, True],
+    "solver": ["adam", "sgd", "lbfgs"],
+}
+MLP_SCALERS = ["minmax", "standard", "robust"]  # the scaler step of the pipeline (min-max is the preprocessing log's)
+MLP_LBFGS_ALPHAS = [1e-4, 0.01, 0.1, 1.0, 3.0, 10.0, 30.0, 100.0]  # the penalty again, with solver="lbfgs" (2.5.2)
+MLP_CANDIDATE = {"solver": "lbfgs", "alpha": 10.0}  # the best single change of 2.5.2
+MLP_CANDIDATE_SWEEPS = {  # the network itself, one at a time on top of MLP_CANDIDATE (its defaults: (100,), relu, 200)
+    "hidden_layer_sizes": [(4,), (8,), (16,), (32,), (64,), (16, 16)],
+    "activation": ["identity", "logistic", "tanh"],
+    "max_iter": [50, 100, 500],
+}
+
+# 2.5.4: the space of the nested randomized search. A list of two spaces: each draw first picks one of them,
+# so L-BFGS and Adam get half of the draws each, and the settings of Adam's mini-batches go only with Adam.
+# SGD is left out (it underfits in 2.5.2) and so is the identity activation (the network is then a logistic
+# regression, already tuned in 2.1).
+MLP_LAYERS = [(4,), (8,), (16,), (32,), (64,), (100,), (16, 16), (32, 16), (64, 32)]
+MLP_SPACE = [
+    {"model__solver": ["lbfgs"],
+     "model__alpha": loguniform(0.1, 100),
+     "model__hidden_layer_sizes": MLP_LAYERS,
+     "model__activation": ["relu", "tanh", "logistic"],
+     "model__max_iter": [50, 100, 200, 500]},
+    {"model__solver": ["adam"],
+     "model__alpha": loguniform(1e-4, 10),
+     "model__hidden_layer_sizes": MLP_LAYERS,
+     "model__activation": ["relu", "tanh", "logistic"],
+     "model__learning_rate_init": loguniform(1e-4, 1e-2),
+     "model__batch_size": [64, 200, 512],
+     "model__max_iter": [50, 100, 200],
+     "model__early_stopping": [False, True]},
+]
+MLP_N_ITER = 150  # combinations tried in each outer fold (x 2 to 4 inner folds x 8 outer folds)
+
+
+def make_mlp(scaler="minmax", **params):
+    """The shared pipeline for the MLP: scaler on the non-binary columns -> MLPClassifier.
+
+    The network is fitted by gradient steps, so, like the logistic regression, it gets the columns on one
+    scale (the min-max scaler of the preprocessing log). `params` use the MLPClassifier names (e.g.
+    `alpha=0.1`); with no params it is scikit-learn's default network. In a search the names take the
+    `model__` prefix of the pipeline step (e.g. `model__alpha`)."""
+    return make_pipeline(MLPClassifier(random_state=pp.RANDOM_STATE).set_params(**params), scaler)
+
+
+def _train_validation_row(model, d, threshold):
+    model.fit(d["X_tr"], d["y_tr"])
+    p_tr, p_va = model.predict_proba(d["X_tr"])[:, 1], model.predict_proba(d["X_va"])[:, 1]
+    return {"fold": d["id"] + 1,
+            "train F1": f1_score(d["y_tr"], p_tr >= threshold), "F1": f1_score(d["y_va"], p_va >= threshold),
+            "train AUC": roc_auc_score(d["y_tr"], p_tr), "AUC": roc_auc_score(d["y_va"], p_va)}
+
+
+def train_validation(fold_data, models, n_jobs=None):
+    """2.5.6: F1 and ROC-AUC of each model on the training rows it is fitted on and on the validation block.
+
+    `models` maps a label to (make_model, threshold). The fits run in parallel, as in `sweep_model`.
+    Returns the mean of each model over the outer folds, with the training - validation gaps, and the
+    fold-by-fold tables."""
+    from sklearn.utils.parallel import Parallel, delayed  # carries the warning filters into the workers
+    jobs = [(label, d) for label in models for d in fold_data]
+    rows = Parallel(n_jobs=n_jobs)(delayed(_train_validation_row)(models[label][0](), d, models[label][1])
+                                   for label, d in jobs)
+    tables = {label: pd.DataFrame([r for (l, _), r in zip(jobs, rows) if l == label]).set_index("fold")
+              for label in models}
+    summary = pd.DataFrame({label: t.mean() for label, t in tables.items()}).T
+    summary["F1 gap"] = summary["train F1"] - summary["F1"]
+    summary["AUC gap"] = summary["train AUC"] - summary["AUC"]
+    return summary, tables
+
+
+# --------------------------------------------------------------------------
 # The shared pipeline of every model, and how a tuning log describes it (read by notebook 06)
 # --------------------------------------------------------------------------
 from sklearn.compose import ColumnTransformer
@@ -665,7 +755,7 @@ from sklearn.pipeline import Pipeline
 SPEC_KEYS = ("estimator", "params", "feature_selection", "scaler", "threshold", "calibration")
 ESTIMATORS = {cls.__name__: cls for cls in (
     LogisticRegression, KNeighborsClassifier, DecisionTreeClassifier, BaggingClassifier,
-    AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier)}
+    AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier, MLPClassifier)}
 
 
 def make_pipeline(estimator=None, scaler="none", select=None):

@@ -1,0 +1,48 @@
+{
+  "model": {
+    "estimator": "MLPClassifier",
+    "params": {
+      "alpha": 10.0,
+      "random_state": 2026,
+      "solver": "lbfgs"
+    },
+    "feature_selection": null,
+    "scaler": "minmax",
+    "threshold": 0.41,
+    "calibration": "none"
+  },
+  "decisions": [
+    {
+      "decision": "the shared pipeline: all columns, min-max scaling",
+      "section": "2.5 and 2.5.2",
+      "reason": "the network is fitted by gradient steps, so it gets the columns on one scale, as the logistic regression; min-max (the preprocessing log's) gave the highest ROC-AUC of the three scalers on the default network (0.7769 against 0.7550 standard and 0.7569 robust); all columns, as every model (1.3); the preprocessing leaves no missing value, so there is no imputer"
+    },
+    {
+      "decision": "the threshold is read for F1 (precision-recall curve), not from the ROC curve (Youden's J)",
+      "section": "2.5.3",
+      "reason": "Youden's J chose 0.61 for the candidate and lowered F1 by 0.040 against 0.41 (worse in 7 of 8 folds); J weighs both classes equally, F1 never counts a correct no"
+    },
+    {
+      "decision": "no calibration",
+      "section": "2.5.3",
+      "reason": "sigmoid and isotonic calibration keep the order of the probabilities, so they would only move the threshold"
+    },
+    {
+      "decision": "the candidate: L-BFGS with alpha = 10, other settings at their defaults",
+      "section": "2.5.2 and 2.5.4",
+      "reason": "the best single change of 2.5.2 (F1 0.7524, ROC-AUC 0.7906 at 0.5, against 0.7283 and 0.7769 for the default network); the nested search did not beat it; the model of the search: F1 0.7550 at 0.42 against 0.7571 for the candidate at 0.41 (-0.0021, SEM 0.0023); ROC-AUC 0.7901 against 0.7906"
+    },
+    {
+      "decision": "threshold 0.41",
+      "section": "2.5.3",
+      "reason": "the highest mean F1 over the out-of-time predictions of the 8 validation blocks (precision-recall curve), thresholds 0.20 to 0.80 in steps of 0.01"
+    }
+  ],
+  "scores": {
+    "F1": 0.7571,
+    "AUC": 0.7906,
+    "balanced accuracy": 0.6752,
+    "nested F1": 0.7461,
+    "nested AUC": 0.7856
+  }
+}
