@@ -502,6 +502,70 @@ def make_bagged_logreg(scaler="minmax", n_jobs=-1, **params):
     bag = BaggingClassifier(lr, n_estimators=BAG_N_ESTIMATORS, random_state=pp.RANDOM_STATE, n_jobs=n_jobs)
     return make_pipeline(bag.set_params(**params), scaler)
 
+
+# --------------------------------------------------------------------------
+# 2.3.8: feature selection for the bagging
+# --------------------------------------------------------------------------
+from sklearn.base import BaseEstimator, TransformerMixin
+
+BAG_SELECTION_K = [5, 10, 15, 20, 25, 30]  # columns kept by the tree-importance selector (38 = all columns)
+
+
+def bagging_importances(bag, columns):
+    """Mean impurity importance of a fitted BaggingClassifier of trees, one value per column.
+
+    Each tree may see only some columns (`max_features`); its importances are mapped back to them,
+    and a column a tree did not see counts as 0 for that tree."""
+    imp = np.zeros(len(columns))
+    for tree, feats in zip(bag.estimators_, bag.estimators_features_):
+        imp[feats] += tree.feature_importances_
+    return pd.Series(imp / len(bag.estimators_), index=columns)
+
+
+class TreeImportanceSelector(BaseEstimator, TransformerMixin):
+    """Keep the `k` columns with the highest impurity importance in a bagging of trees.
+
+    The importance is measured by `make_bagging(**params)` fitted inside `fit`, on the rows it is given
+    (one training fold), so the selection is part of the pipeline and never sees the validation block.
+    The selection of notebook 03 votes with logistic-regression wrappers; this one asks the trees.
+    `k=None` keeps every column."""
+
+    def __init__(self, k=20, params=None, n_jobs=-1):
+        self.k = k
+        self.params = params
+        self.n_jobs = n_jobs
+
+    def fit(self, X, y):
+        X = pd.DataFrame(X)
+        self.feature_names_in_ = np.asarray(X.columns)
+        bag = make_bagging(self.n_jobs, **(self.params if self.params is not None else BAG_CANDIDATE)).fit(X, y)
+        self.importances_ = bagging_importances(bag, X.columns).sort_values(ascending=False)
+        k = len(X.columns) if self.k is None else min(int(self.k), len(X.columns))
+        keep = set(self.importances_.index[:k])
+        self.support_ = np.array([c in keep for c in X.columns])
+        return self
+
+    def get_support(self):
+        return self.support_.copy()
+
+    def get_feature_names_out(self, input_features=None):
+        return self.feature_names_in_[self.support_]
+
+    def transform(self, X):
+        return pd.DataFrame(X).loc[:, self.support_]
+
+    def spec(self):
+        """The rule as plain JSON values, for `model_spec`; `pipeline_from_spec` rebuilds it."""
+        return {"method": "tree_importance", "k": self.k,
+                "params": dict(self.params if self.params is not None else BAG_CANDIDATE)}
+
+
+def bagging_with_importance_selection(k=20, n_jobs=-1, **params):
+    """Tree-importance selection -> bagging (the shared pipeline, no scaler); `params` as in `make_bagging`."""
+    params = {**BAG_CANDIDATE, **params}
+    return make_pipeline(make_bagging(n_jobs=n_jobs, **params), "none",
+                         select=TreeImportanceSelector(k=k, params=params, n_jobs=n_jobs))
+
 # --------------------------------------------------------------------------
 # 2.4: boosting
 # --------------------------------------------------------------------------
@@ -701,5 +765,9 @@ def pipeline_from_spec(spec, preselected=False):
     """
     select = None
     if spec["feature_selection"] and not preselected:
-        select = ss.build_strategy(spec["feature_selection"])
+        fs = dict(spec["feature_selection"])
+        if fs.get("method") == "tree_importance":   # the selector of 2.3.8
+            select = TreeImportanceSelector(k=fs["k"], params=fs["params"])
+        else:                                        # the strategy of notebook 03
+            select = ss.build_strategy(fs)
     return make_pipeline(make_estimator(spec["estimator"], spec["params"]), spec["scaler"], select)
