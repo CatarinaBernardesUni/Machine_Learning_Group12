@@ -9,7 +9,6 @@
     "years_as_customer": false,
     "has_desc_global": false,
     "customer_since_year": true,
-    "ratio_groups": [],
     "outliers": "log1p (monetary + time)",
     "encoding": "count / frequency",
     "scaler": "minmax"
@@ -62,12 +61,6 @@
       "choice": "kept",
       "reason": "dropping it passes neither way: logistic regression F1 +0.0031 +/- 0.0036 and AUC -0.0016 +/- 0.0012, trees F1 -0.0027 +/- 0.0023 and AUC -0.0031 +/- 0.0028; unlike document_series it does not drift with the period, because the test customers also appear in train",
       "rows_affected": 6469
-    },
-    {
-      "decision": "ratio features (rhythm, activity_shares, price_margin)",
-      "choice": "none added",
-      "reason": "no group passes the rule; activity_shares loses 0.0004 AUC (2.4 SEM) for the logistic regression and 0.0040 AUC (2.2 SEM) for the trees, and all three together lose 0.0028 F1 (2.6 SEM) for the logistic regression",
-      "rows_affected": 0
     },
     {
       "decision": "5 categorical columns",

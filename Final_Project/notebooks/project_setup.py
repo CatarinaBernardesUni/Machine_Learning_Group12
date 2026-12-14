@@ -3,7 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 from functools import partial
 from pathlib import Path
 
@@ -277,20 +277,8 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
 # --------------------------------------------------------------------------
 # Feature engineering (stateless: nothing here is fitted)
 # --------------------------------------------------------------------------
-RATIO_GROUPS = {
-    "rhythm": ["overdue_ratio"],
-    "activity_shares": ["share_30_of_90", "share_90_of_365"],
-    "price_margin": ["discount_rate", "margin_rate"],
-}
-
-
-def _safe_ratio(num, den, upper=None, lower=0.0):
-    out = (num / den.where(den > 0)).fillna(0.0)
-    return out.clip(lower=lower, upper=upper)
-
-
 def add_engineered_features(df, *, short_history=True, years_as_customer=True,
-                            has_desc_global=True, ratio_groups=()):
+                            has_desc_global=True):
     """Create derived features without modifying the input frame.
 
     Run this BEFORE any outlier treatment: the ratios must be built from the
@@ -306,16 +294,6 @@ def add_engineered_features(df, *, short_history=True, years_as_customer=True,
         out["years_as_customer"] = (year - out["customer_since_year"]).clip(lower=0)
     if has_desc_global:
         out["has_desc_global"] = out["Total Desc_ Global"].fillna(0).gt(0).astype("int8")
-
-    if "rhythm" in ratio_groups:      # how overdue is the customer, given their own rhythm?
-        out["overdue_ratio"] = _safe_ratio(out["days_since_previous_purchase"],
-                                           out["prior_mean_gap_days"], upper=10.0)
-    if "activity_shares" in ratio_groups:   # is the activity recent or old?
-        out["share_30_of_90"] = _safe_ratio(out["purchase_count_30d"], out["purchase_count_90d"], upper=1.0)
-        out["share_90_of_365"] = _safe_ratio(out["purchase_count_90d"], out["purchase_count_365d"], upper=1.0)
-    if "price_margin" in ratio_groups:      # discount depth and margin of the current purchase
-        out["discount_rate"] = _safe_ratio(out["Total Desc_ Linha"], out["Total Bruto"], upper=1.0)
-        out["margin_rate"] = 1.0 - _safe_ratio(out["Custo"], out["Total Liquido"], upper=2.0)
     return out
 
 
@@ -570,21 +548,17 @@ class PrepConfig:
     years_as_customer: bool = True
     has_desc_global: bool = True
     customer_since_year: bool = True # the joining year from clientes.csv (a calendar value)
-    ratio_groups: tuple = () # new candidates: rhythm / activity_shares / price_margin
     outliers: str = "log1p (monetary + time)"
     encoding: str = "baseline"
     scaler: str = "minmax" # applied inside the model pipeline (scale-sensitive models)
 
     def to_dict(self):
-        d = asdict(self)
-        d["ratio_groups"] = list(self.ratio_groups)
-        return d
+        return asdict(self)
 
     @classmethod
     def from_dict(cls, d):
-        d = dict(d)
-        d["ratio_groups"] = tuple(d.get("ratio_groups", ()))
-        return cls(**d)
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in d.items() if k in known})
 
     def with_(self, **changes):
         return replace(self, **changes)
@@ -613,7 +587,7 @@ def preprocess(train_df, apply_df, history_df, clients_df, config=PrepConfig(),
         if use_cache:
             _clean_cache[key] = (tr, ap)
     fe = dict(short_history=config.short_history, years_as_customer=config.years_as_customer,
-              has_desc_global=config.has_desc_global, ratio_groups=config.ratio_groups)
+              has_desc_global=config.has_desc_global)
     tr, ap = add_engineered_features(tr, **fe), add_engineered_features(ap, **fe)
     tr, ap = TREATMENTS[config.outliers](tr, ap)
     enc = ENCODERS[config.encoding]()

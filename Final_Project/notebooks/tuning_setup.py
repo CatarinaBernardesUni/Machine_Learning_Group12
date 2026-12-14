@@ -479,6 +479,29 @@ def search_table(search, top=5, label="inner F1"):
     table["inner F1"], table["inner F1 sd"] = res["mean_test_score"], res["std_test_score"]
     return table.nlargest(top, "inner F1").reset_index(drop=True)
 
+
+# 2.3.7: bagging the final logistic regression of 2.1.6 (L2, C = 1); each setting changes how the rows
+# or columns of each model are drawn, the number of models stays at BAG_N_ESTIMATORS
+BAGLR_SETTINGS = {
+    "bootstrap of all rows": {},
+    "max_samples=0.5": {"max_samples": 0.5},
+    "max_samples=0.2": {"max_samples": 0.2},
+    "max_features=0.75": {"max_features": 0.75},
+    "max_features=0.5": {"max_features": 0.5},
+    "max_features=0.35": {"max_features": 0.35},
+    "max_samples=0.5, max_features=0.5": {"max_samples": 0.5, "max_features": 0.5},
+}
+
+
+def make_bagged_logreg(scaler="minmax", n_jobs=-1, **params):
+    """Scaler on the non-binary columns -> BaggingClassifier of default logistic regressions.
+
+    The scaler is fitted once on the training rows, outside the bagging, as in `project_setup.make_logreg`.
+    `params` use the BaggingClassifier names (e.g. `max_features=0.5`)."""
+    lr = LogisticRegression(max_iter=pp.LOGREG_MAX_ITER, random_state=pp.RANDOM_STATE)
+    bag = BaggingClassifier(lr, n_estimators=BAG_N_ESTIMATORS, random_state=pp.RANDOM_STATE, n_jobs=n_jobs)
+    return make_pipeline(bag.set_params(**params), scaler)
+
 # --------------------------------------------------------------------------
 # 2.4: boosting
 # --------------------------------------------------------------------------
