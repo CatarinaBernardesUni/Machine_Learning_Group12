@@ -8,7 +8,7 @@
     },
     "feature_selection": null,
     "scaler": "none",
-    "threshold": 0.5,
+    "threshold": 0.44,
     "calibration": "none"
   },
   "decisions": [
@@ -20,7 +20,7 @@
     {
       "decision": "AdaBoost with decision stumps",
       "section": "2.4.2 and 2.4.5",
-      "reason": "highest nested validation F1 and lower model complexity"
+      "reason": "highest nested validation F1 with tuned thresholds among the boosting models and lower model complexity"
     },
     {
       "decision": "110 estimators and learning rate 0.5",
@@ -28,9 +28,9 @@
       "reason": "configuration selected through inner CV in the last outer fold"
     },
     {
-      "decision": "threshold 0.5",
+      "decision": "threshold 0.44",
       "section": "2.4.6",
-      "reason": "threshold optimization improved F1 inconsistently and reduced balanced accuracy"
+      "reason": "maximizes mean F1 across the eight out-of-time validation blocks, increasing F1 from 0.7317 to 0.7458 despite a reduction in balanced accuracy"
     },
     {
       "decision": "no calibration",
@@ -39,9 +39,9 @@
     }
   ],
   "scores": {
-    "F1": 0.7317,
+    "F1": 0.7458,
     "AUC": 0.7728,
-    "balanced accuracy": 0.6991,
+    "balanced accuracy": 0.6303,
     "Brier": 0.2024,
     "nested F1": 0.7262,
     "nested AUC": 0.7622

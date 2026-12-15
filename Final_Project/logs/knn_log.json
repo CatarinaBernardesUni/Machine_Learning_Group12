@@ -8,24 +8,24 @@
     },
     "feature_selection": null,
     "scaler": "minmax",
-    "threshold": 0.5,
+    "threshold": 0.44,
     "calibration": "none"
   },
   "decisions": [
     {
       "decision": "all columns, no feature selection",
-      "section": "3.1",
+      "section": "Notebook 3",
       "reason": "with the final settings the selection of notebook 03 lost 0.0071 F1 and 0.0122 AUC against all columns (1.7 and 1.6 SEM): no gain, so it is left out"
     },
     {
       "decision": "61 neighbours, Manhattan distance and distance weighting",
-      "section": "2.2.4 and 2.2.8",
-      "reason": "most frequently selected joint configuration and selected in the last outer fold"
+      "section": "2.2.4 and 2.2.5",
+      "reason": "one of the most frequently selected joint configurations and selected in the last outer fold"
     },
     {
-      "decision": "threshold 0.5",
-      "section": "2.2.6 and 2.2.8",
-      "reason": "for the fixed configuration, threshold optimization reduced mean validation F1 from 0.7409 to 0.7395 and reduced balanced accuracy"
+      "decision": "threshold 0.44",
+      "section": "2.2.6",
+      "reason": "maximizes mean development F1 across the eight out-of-time validation blocks, increasing F1 from 0.7483 to 0.7559 despite a reduction in balanced accuracy"
     },
     {
       "decision": "no calibration",
@@ -34,9 +34,9 @@
     }
   ],
   "scores": {
-    "F1": 0.7483,
+    "F1": 0.7559,
     "AUC": 0.7819,
-    "balanced accuracy": 0.7007,
+    "balanced accuracy": 0.6757,
     "Brier": 0.1894,
     "nested F1": 0.7421,
     "nested AUC": 0.7774
