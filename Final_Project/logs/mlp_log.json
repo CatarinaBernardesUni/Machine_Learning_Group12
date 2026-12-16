@@ -24,8 +24,8 @@
     },
     {
       "decision": "no calibration",
-      "section": "2.5.3",
-      "reason": "sigmoid and isotonic calibration keep the order of the probabilities, so they would only move the threshold"
+      "section": "2.5.5",
+      "reason": "confidence already matched accuracy (0.716 against 0.720); sigmoid and isotonic raised the Brier score (+0.046 and +0.022, worse in 7 and 8 of the 8 folds) and lowered F1 at 0.5"
     },
     {
       "decision": "the candidate: L-BFGS with alpha = 10, other settings at their defaults",

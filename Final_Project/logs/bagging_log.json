@@ -16,8 +16,8 @@
   "decisions": [
     {
       "decision": "the shared pipeline: all columns, no scaling",
-      "section": "2.3 and 2.3.8",
-      "reason": "no feature selection: on the candidate, at the best threshold of each arm, the selection of notebook 03 changes F1 by -0.0001 (SEM 0.0031), its redundancy filter or relevance gate alone by +0.0001 and -0.0014, and the 5 to 30 most important columns for the trees by at most +0.0020 (top 20, SEM 0.0024); with the number of columns chosen on the inner folds the gain is +0.0042 (SEM 0.0022, 1.9 SEM); none gains 2 SEM of F1 (2.3.8); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
+      "section": "2.3 and 2.3.9",
+      "reason": "no feature selection: on the candidate, at the best threshold of each arm, the selection of notebook 03 changes F1 by -0.0001 (SEM 0.0031), its redundancy filter or relevance gate alone by +0.0001 and -0.0014, and the 5 to 30 most important columns for the trees by at most +0.0020 (top 20, SEM 0.0024); with the number of columns chosen on the inner folds the gain is +0.0042 (SEM 0.0022, 1.9 SEM); none gains 2 SEM of F1 (2.3.9); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "the threshold is read for F1 (precision-recall curve), not from the ROC curve (Youden's J)",
@@ -26,8 +26,8 @@
     },
     {
       "decision": "no calibration",
-      "section": "2.3.3",
-      "reason": "sigmoid and isotonic calibration keep the order of the probabilities, so they would only move the threshold"
+      "section": "2.3.6",
+      "reason": "confidence already matched accuracy (0.696 against 0.706); sigmoid and isotonic raised the Brier score (+0.008 and +0.011) and lowered F1 at 0.5"
     },
     {
       "decision": "the candidate: 100 trees, min_samples_leaf = 25, other settings at their defaults",
