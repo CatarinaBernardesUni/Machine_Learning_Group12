@@ -8,37 +8,42 @@
     },
     "feature_selection": null,
     "scaler": "minmax",
-    "threshold": 0.44,
+    "threshold": 0.39,
     "calibration": "none"
   },
   "decisions": [
     {
       "decision": "all columns, no feature selection",
-      "section": "Notebook 3",
-      "reason": "with the final settings the selection of notebook 03 lost 0.0071 F1 and 0.0122 AUC against all columns (1.7 and 1.6 SEM): no gain, so it is left out"
+      "section": "2.2.5",
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0150 (SEM 0.0126) and ROC-AUC by -0.0122 (SEM 0.0075) against all the columns: no gain of 2 SEM in F1, so it is left out"
     },
     {
-      "decision": "61 neighbours, Manhattan distance and distance weighting",
-      "section": "2.2.4 and 2.2.5",
-      "reason": "one of the most frequently selected joint configurations and selected in the last outer fold"
+      "decision": "n_neighbors = 61, p = 1, weights = distance",
+      "section": "2.2.3",
+      "reason": "the best of the 54 combinations of ts.KNN_GRID by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7589)"
     },
     {
-      "decision": "threshold 0.44",
-      "section": "2.2.6",
-      "reason": "maximizes mean development F1 across the eight out-of-time validation blocks, increasing F1 from 0.7483 to 0.7559 despite a reduction in balanced accuracy"
+      "decision": "threshold 0.39",
+      "section": "2.2.3",
+      "reason": "the cut-off of ts.THRESHOLD_GRID (0.20 to 0.80) with the highest F1 on the inner out-of-fold probabilities of the winner in the final search (inner F1 0.7543); 0.5 got no preference and no outer validation block was read"
     },
     {
-      "decision": "no calibration",
-      "section": "2.2.7",
-      "reason": "sigmoid and isotonic calibration reduced F1 and increased the Brier score"
+      "decision": "calibration: none",
+      "section": "2.2.3",
+      "reason": "chosen on the inner folds of the final search by the cross-fitted inner F1 (none 0.7543, sigmoid 0.7542, isotonic 0.7506); a tie keeps none"
+    },
+    {
+      "decision": "the tuned KNN, not the default",
+      "section": "2.2.3",
+      "reason": "nested F1 0.7442, ROC-AUC 0.7635; against the default KNN (F1 0.7084, ROC-AUC 0.7189): F1 +0.0358 (SEM 0.0050), ROC-AUC +0.0446 (SEM 0.0128): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7559,
-    "AUC": 0.7819,
-    "balanced accuracy": 0.6757,
-    "Brier": 0.1894,
-    "nested F1": 0.7421,
-    "nested AUC": 0.7774
+    "F1": 0.7442,
+    "AUC": 0.7635,
+    "balanced accuracy": 0.6439,
+    "Brier": 0.1986,
+    "nested F1": 0.7442,
+    "nested AUC": 0.7635
   }
 }

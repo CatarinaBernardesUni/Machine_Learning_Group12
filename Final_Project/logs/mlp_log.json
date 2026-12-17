@@ -2,47 +2,54 @@
   "model": {
     "estimator": "MLPClassifier",
     "params": {
-      "alpha": 10.0,
+      "activation": "logistic",
+      "alpha": 0.7951374244544824,
+      "hidden_layer_sizes": [
+        32,
+        16
+      ],
+      "max_iter": 100,
       "random_state": 2026,
       "solver": "lbfgs"
     },
     "feature_selection": null,
     "scaler": "minmax",
-    "threshold": 0.41,
+    "threshold": 0.44,
     "calibration": "none"
   },
   "decisions": [
     {
       "decision": "the shared pipeline: all columns, min-max scaling",
-      "section": "2.5 and 2.5.2",
-      "reason": "the network is fitted by gradient steps, so it gets the columns on one scale, as the logistic regression; min-max (the preprocessing log's) gave the highest ROC-AUC of the three scalers on the default network (0.7769 against 0.7550 standard and 0.7569 robust); all columns, as every model (1.3); the preprocessing leaves no missing value, so there is no imputer"
+      "section": "2.5, 2.5.2 and 2.5.5",
+      "reason": "the network is fitted by gradient steps, so it gets the columns on one scale, as the logistic regression; min-max (the preprocessing log's) gave the highest ROC-AUC of the three scalers on the default network (0.7769 against 0.7550 standard and 0.7569 robust); with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by -0.0060 (SEM 0.0034) and ROC-AUC by -0.0077 (SEM 0.0030): no gain of 2 SEM in F1, so it is left out; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
-      "decision": "the threshold is read for F1 (precision-recall curve), not from the ROC curve (Youden's J)",
+      "decision": "activation = logistic, alpha = 0.7951, hidden_layer_sizes = (32, 16), max_iter = 100, solver = lbfgs",
       "section": "2.5.3",
-      "reason": "Youden's J chose 0.61 for the candidate and lowered F1 by 0.040 against 0.41 (worse in 7 of 8 folds); J weighs both classes equally, F1 never counts a correct no"
+      "reason": "the best of the 150 combinations by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7650)"
     },
     {
-      "decision": "no calibration",
-      "section": "2.5.5",
-      "reason": "confidence already matched accuracy (0.716 against 0.720); sigmoid and isotonic raised the Brier score (+0.046 and +0.022, worse in 7 and 8 of the 8 folds) and lowered F1 at 0.5"
-    },
-    {
-      "decision": "the candidate: L-BFGS with alpha = 10, other settings at their defaults",
-      "section": "2.5.2 and 2.5.4",
-      "reason": "the best single change of 2.5.2 (F1 0.7524, ROC-AUC 0.7906 at 0.5, against 0.7283 and 0.7769 for the default network); the nested search did not beat it; the model of the search: F1 0.7550 at 0.42 against 0.7571 for the candidate at 0.41 (-0.0021, SEM 0.0023); ROC-AUC 0.7901 against 0.7906"
-    },
-    {
-      "decision": "threshold 0.41",
+      "decision": "threshold 0.44",
       "section": "2.5.3",
-      "reason": "the highest mean F1 over the out-of-time predictions of the 8 validation blocks (precision-recall curve), thresholds 0.20 to 0.80 in steps of 0.01"
+      "reason": "the cut-off of ts.THRESHOLD_GRID (0.20 to 0.80) with the highest F1 on the inner out-of-fold probabilities of the winner in the final search (inner F1 0.7596); 0.5 got no preference and no outer validation block was read"
+    },
+    {
+      "decision": "calibration: none",
+      "section": "2.5.3",
+      "reason": "chosen on the inner folds of the final search by the cross-fitted inner F1 (none 0.7596, sigmoid 0.7538, isotonic 0.7579); a tie keeps none"
+    },
+    {
+      "decision": "the tuned network, not the default",
+      "section": "2.5.3",
+      "reason": "nested F1 0.7466, ROC-AUC 0.7845; against the default network (F1 0.7283, ROC-AUC 0.7769): F1 +0.0183 (SEM 0.0160), ROC-AUC +0.0076 (SEM 0.0033): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7571,
-    "AUC": 0.7906,
-    "balanced accuracy": 0.6752,
-    "nested F1": 0.7461,
-    "nested AUC": 0.7856
+    "F1": 0.7466,
+    "AUC": 0.7845,
+    "balanced accuracy": 0.6701,
+    "Brier": 0.1892,
+    "nested F1": 0.7466,
+    "nested AUC": 0.7845
   }
 }
