@@ -65,7 +65,7 @@
     {
       "decision": "5 categorical columns",
       "choice": "count / frequency",
-      "reason": "count / frequency beat the baseline encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; the F1 gain of 0.0038) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target; under min-max (6.1) the baseline loses 0.0058 AUC (2.7 SEM) against it, so the choice does not depend on the scaler",
+      "reason": "count / frequency beat the baseline encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; its F1 gain of 0.0038 is just below 2 SEM) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target; under min-max (6.1) the baseline loses 0.0058 AUC (2.7 SEM) against it, so the choice does not depend on the scaler",
       "rows_affected": 6469
     },
     {
