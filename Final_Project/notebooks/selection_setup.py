@@ -492,25 +492,13 @@ def selection_verdict(results, reference="all", z=2.0):
 
     A selection step is acceptable when it loses no more than `z` paired SEM on any
     metric for either instrument; a gain of `z` SEM is reported but not required,
-    because the purpose of selection is a narrower model, not a better one.
+    because the purpose of selection is a narrower model, not a better one. The gains and losses are those of
+    `project_setup.decide`; only the verdict differs.
     """
-    rows = {}
-    for arm, res in results.items():
-        if arm == reference:
-            continue
-        gains, losses = [], []
-        for inst in res["F1"]:
-            for m in ("F1", "AUC"):
-                d = res[m][inst] - results[reference][m][inst]
-                s = pp.sem(d)
-                zz = d.mean() / s if s > 0 else 0.0
-                if zz >= z:
-                    gains.append(f"{inst} {m} {zz:+.1f}")
-                if zz <= -z:
-                    losses.append(f"{inst} {m} {zz:+.1f}")
-        rows[arm] = {"columns (mean)": res["widths"].mean(), "gains >= 2 SEM": "; ".join(gains) or "-",
-                     "losses >= 2 SEM": "; ".join(losses) or "-", "acceptable": not losses}
-    return pd.DataFrame.from_dict(rows, orient="index")
+    board = pp.decide(results, reference, z).drop(columns="passes the rule")
+    board.insert(0, "columns (mean)", [results[arm]["widths"].mean() for arm in board.index])
+    board["acceptable"] = board["losses >= 2 SEM"].eq("-")
+    return board
 
 
 def write_selection_log(path, strategy, decisions):
