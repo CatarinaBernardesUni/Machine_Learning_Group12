@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import sklearn
 from scipy.stats import loguniform, uniform
 from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.compose import ColumnTransformer
@@ -188,6 +189,8 @@ def fit_calibrator(method, proba, y):
         return lambda p: p
     if method == "sigmoid":
         platt = LogisticRegression(C=np.inf).fit(_logit(proba), y)
+        if platt.coef_[0, 0] <= 0:  # a decreasing fit would reverse the ranking (the rows it learned from were
+            return lambda p: p      # ranked no better than chance): keep the probabilities as they are
         return lambda p: platt.predict_proba(_logit(p))[:, 1]
     if method == "isotonic":
         iso = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1).fit(proba, y)
@@ -260,7 +263,8 @@ def load_tuning_log(path):
 # 2.2: KNN
 # --------------------------------
 KNN_GRID = {
-    "n_neighbors": [1, 3, 5, 9, 15, 21, 31, 41, 61],
+    # up to 151: the search chose 61 when it was the largest value; the smallest inner training set has 198 rows
+    "n_neighbors": [1, 3, 5, 9, 15, 21, 31, 41, 61, 81, 101, 151],
     "weights": ["uniform", "distance"],
     "p": [1, 2, 3]
 }
@@ -733,13 +737,15 @@ GB_SWEEPS = {
 HIST_SWEEPS = {
     "max_iter": [1, 5, 10, 30, 50, 70, 90, 110, 130, 150],
     "learning_rate": [0.03, 0.1, 0.3],
-    "max_leaf_nodes": [7, 15, 31],
-    "l2_regularization": [0.0, 1.0, 10.0],
+    # fewer than 7 leaves and a penalty above 10: the search had chosen 7 and 10, the edges of the earlier values
+    "max_leaf_nodes": [3, 5, 7, 15, 31],
+    "l2_regularization": [0.0, 1.0, 10.0, 30.0, 100.0],
     "max_bins": [63, 127, 255]
 }
 
 
-BOOST_N_ITER = 20  # combinations sampled from the space of each family (2.4.3), the same ones in every search
+BOOST_N_ITER = 60  # combinations sampled from the space of each family (2.4.3), the same ones in every search;
+                   # AdaBoost's space has only 30, so all of them are tried
 
 
 def make_boosting(model, **params):
@@ -993,8 +999,16 @@ def _choice_code():
     """The source of every function the choice depends on: changing one of them invalidates the cache."""
     functions = (inner_choice, nested_search, final_search, make_search, search_space, sampled_candidates,
                  choose_calibration, fit_calibrator, best_threshold, best_f1, _f1_over_thresholds, inner_probabilities,
-                 _fit_predict, ss.inner_splits, pp.PurgedTimeSeriesSplit)
+                 _fit_predict, ss.inner_splits, pp.PurgedTimeSeriesSplit, pp._non_binary)
     return [inspect.getsource(f) for f in functions]
+
+
+def _choice_settings():
+    """The values the source above only names (the defaults of `ss.inner_splits`: INNER_SPLITS, PURGE_DAYS,
+    MIN_INNER_TRAIN), and the library that fits every model: changing one of them also invalidates the cache."""
+    defaults = {name: p.default for name, p in inspect.signature(ss.inner_splits).parameters.items()
+                if p.default is not inspect.Parameter.empty}
+    return {"inner_splits defaults": defaults, "scikit-learn": sklearn.__version__}
 
 
 def _record(search):
@@ -1015,8 +1029,8 @@ def run_procedure(name, fold_data, X_all, y_all, model, param_grid, *, n_iter=No
     - the final choice (`final_search` on all the training rows X_all, y_all): the settings, calibration and
       threshold that the tuning log stores.
 
-    With `cache`, the result is saved in TUNING_CACHE under a key made of the data, every argument and the source
-    of the functions of the choice, and read back when the same procedure runs again (in the notebook or in a
+    With `cache`, the result is saved in TUNING_CACHE under a key made of the data, every argument, the source
+    of the functions of the choice, the constants they read and the scikit-learn version, and read back when the same procedure runs again (in the notebook or in a
     script); anything that changes the result changes the key. The fitted models are not kept: the log stores the
     settings and notebook 06 refits them. Returns a dict with "nested" (table), "searches" (the scores of every
     combination in each outer fold), "final" (the choice on all rows; "search" holds its scores), "procedure"
@@ -1025,7 +1039,8 @@ def run_procedure(name, fold_data, X_all, y_all, model, param_grid, *, n_iter=No
                 scoring=scoring, random_state=random_state)
     key = hashlib.sha256(repr(_describe({"data": [{k: d[k] for k in ("id", "X_tr", "y_tr", "X_va", "y_va")}
                                                    for d in fold_data],
-                                          "all": (X_all, y_all), "args": args, "code": _choice_code()})).encode())
+                                          "all": (X_all, y_all), "args": args, "code": _choice_code(),
+                                          "settings": _choice_settings()})).encode())
     path = TUNING_CACHE / f"{name.split(':')[0].strip().replace(' ', '_')}-{key.hexdigest()[:20]}.pkl"
     if cache and path.exists():
         return pickle.loads(path.read_bytes())
@@ -1067,7 +1082,7 @@ def boosting_grid(n_iter=BOOST_N_ITER, families=None):
 # The search of each model in 2.2 to 2.5 (the arguments of `run_procedure`): its model and its space
 # --------------------------------------------------------------------------
 def knn_search(scaler="minmax"):
-    """The whole grid of 2.2.3: 54 combinations."""
+    """The whole grid of 2.2.3: 72 combinations."""
     return dict(model=make_knn(scaler), param_grid=KNN_SPACE)
 
 
@@ -1078,7 +1093,8 @@ def bagging_search():
 
 
 def boosting_search():
-    """One combined space of the three families (2.4.3): 20 sampled combinations of each."""
+    """One combined space of the three families (2.4.3): 60 sampled combinations of Gradient Boosting and of HistGB,
+    and all 30 of AdaBoost."""
     return dict(model=make_boosting(BOOST_FAMILIES["AdaBoost"]), param_grid=boosting_grid())
 
 
