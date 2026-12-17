@@ -13,7 +13,6 @@ import pandas as pd
 import sklearn
 from scipy.stats import loguniform, uniform
 from sklearn.base import BaseEstimator, TransformerMixin, clone
-from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import (AdaBoostClassifier, BaggingClassifier, GradientBoostingClassifier,
                               HistGradientBoostingClassifier)
 from sklearn.isotonic import IsotonicRegression
@@ -888,10 +887,9 @@ def make_pipeline(estimator=None, scaler="none", select=None):
     steps = []
     if select is not None:
         steps.append(("select", select))
-    if pp.SCALERS[scaler] is not None:
-        steps.append(("scale", ColumnTransformer([("s", pp.SCALERS[scaler](), pp._non_binary)],
-                                                 remainder="passthrough",
-                                                 verbose_feature_names_out=False).set_output(transform="pandas")))
+    scale = pp.scale_step(scaler)
+    if scale is not None:
+        steps.append(("scale", scale))
     if estimator is not None:
         steps.append(("model", estimator))
     return Pipeline(steps)

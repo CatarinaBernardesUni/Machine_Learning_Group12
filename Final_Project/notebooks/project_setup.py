@@ -163,16 +163,13 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
                 "customer" -> the customer's last known value (then the mode),
                 "mode" -> the training mode, "own_level" -> a level "Missing".
 
-    When `history` is given, the rows of `df` are QUERY rows: they receive values
-    but are never a source for any lookup, so a validation or test row is only
-    ever filled from earlier training/history rows. The one exception is the
-    purchase DATE: the gap to the previous purchase is measured to the customer's
-    previous purchase wherever it is, including an earlier row of the same
-    validation/test block (a date is known once the purchase has happened; it
-    carries no target). When `history` is None (the training part itself) rows
-    are sources for the LATER rows of the same customer, never for themselves.
-    Every lookup is backward in time (shift(1) / closed="left") and no target
-    value is used.
+    When `history` is given, the rows of `df` are QUERY rows: they are filled from
+    the customer's EARLIER purchases, in `history` or earlier in `df` itself (the
+    date, amount, payment type... of a purchase that has already happened are known
+    and carry no target). Fitted values (`params`) come from the training rows only.
+    When `history` is None (the training part itself) the same holds inside `df`.
+    Every lookup is backward in time (shift(1) / closed="left"), a row is never a
+    source for itself, and no target value is used.
     """
     if history is None:
         ctx, query = df, pd.Series(False, index=df.index)
@@ -183,13 +180,11 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
 
     c = ctx.assign(**{DATE: pd.to_datetime(ctx[DATE]), "_query": query})
     c = c.sort_index(kind="stable").sort_values([CUSTOMER, DATE], kind="stable")
-    is_source = ~c["_query"]
     cust = c[CUSTOMER]
     k = c["prior_purchase_count"]
 
     def earlier(s, how="last"):
-        """Value of `s` at the most recent EARLIER source row of the same customer."""
-        s = s.where(is_source)
+        """Value of `s` at the customer's most recent EARLIER purchase that has one."""
         if how == "max":
             return s.groupby(cust).transform(lambda x: x.cummax().ffill().shift(1))
         return s.groupby(cust).transform(lambda x: x.ffill().shift(1))
@@ -205,8 +200,6 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
 
     # blanks that must exist are rebuilt with the exact relations found in 01
     tenure, ds, mg = c["customer_tenure_days"], c["days_since_previous_purchase"], c["prior_mean_gap_days"]
-    # every earlier purchase date counts, query rows included: skipping a previous purchase in the same
-    # validation/test block left the gap blank or measured it to an older purchase (preprocessing log)
     gap_to_previous = (c[DATE] - c[DATE].groupby(cust).shift(1)).dt.days
     ds_fill = np.select([k.eq(1), k.ge(2) & mg.notna()],
                         [tenure, tenure - mg * (k - 1)], default=gap_to_previous)
@@ -215,8 +208,7 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
     ds = c["days_since_previous_purchase"]
     c["prior_mean_gap_days"] = mg.where(mg.notna() | k.le(1), (tenure - ds) / (k - 1))
 
-    paid_source = c["Total a Pagar"].where(is_source, 0)
-    rolling_365 = (paid_source.set_axis(pd.DatetimeIndex(c[DATE])).groupby(cust.to_numpy())
+    rolling_365 = (c["Total a Pagar"].set_axis(pd.DatetimeIndex(c[DATE])).groupby(cust.to_numpy())
                    .rolling("365D", closed="left", min_periods=1).sum().fillna(0).to_numpy())
     rolling_365 = pd.Series(rolling_365, c.index).clip(c["spend_180d"], c["prior_total_spend"])
     spend_fill = np.select([k.eq(0) | c["purchase_count_365d"].eq(0),
@@ -258,11 +250,12 @@ def clean(df, params, clients_df, history=None, *, custo="ratio", cat_fill="cust
     for col in FILL_FROM_MODE:
         c[col] = c[col].fillna(params["modes"][col])
 
-    # levels never seen in the training rows (query rows only): the customer's last known level, when there is one;
-    # a customer with no earlier purchase keeps the new level, which the encoder treats as unseen
+    # levels never seen in the training rows (query rows only): the customer's last level that training saw, when
+    # there is one; a customer with no such earlier purchase keeps the new level, which the encoder treats as unseen
     for col in UNSEEN_FROM_CUSTOMER:
-        unseen = c["_query"] & c[col].notna() & ~c[col].isin(params["levels"][col])
-        c[col] = c[col].mask(unseen, earlier(c[col]).where(lambda s: s.isin(params["levels"][col]))).fillna(c[col])
+        seen = c[col].isin(params["levels"][col])
+        unseen = c["_query"] & c[col].notna() & ~seen
+        c[col] = c[col].mask(unseen, earlier(c[col].where(seen))).fillna(c[col])
 
     # customer fields from clientes.csv: region grouped (blank / rare -> "Other")
     customer_fields = clients_df.set_index(CUSTOMER)[["customer_since_year", "commercial_region"]].copy()
@@ -616,17 +609,22 @@ def _non_binary(frame):
     return [c for c in frame.columns if frame[c].nunique() > 2]
 
 
+def scale_step(scaler):
+    """The scaler `scaler` (a name of SCALERS) on the non-binary columns, as a pipeline step; None for "none"."""
+    if SCALERS[scaler] is None:
+        return None
+    return ColumnTransformer([("s", SCALERS[scaler](), _non_binary)], remainder="passthrough",
+                             verbose_feature_names_out=False).set_output(transform="pandas")
+
+
 def make_logreg(scaler="robust"):
     """Scaler on the non-binary columns -> logistic regression.
 
     No imputer: `preprocess` leaves no missing value in the training, validation or test rows, and a
     model must not fill one silently. If one ever appears, the fit fails and the preprocessing is fixed.
     """
-    steps = []
-    if SCALERS[scaler] is not None:
-        steps.append(("scale", ColumnTransformer([("s", SCALERS[scaler](), _non_binary)],
-                                                 remainder="passthrough",
-                                                 verbose_feature_names_out=False).set_output(transform="pandas")))
+    scale = scale_step(scaler)
+    steps = [] if scale is None else [("scale", scale)]
     steps.append(("lr", LogisticRegression(max_iter=LOGREG_MAX_ITER, random_state=RANDOM_STATE)))
     return Pipeline(steps)
 

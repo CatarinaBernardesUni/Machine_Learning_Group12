@@ -106,7 +106,7 @@ Everything is implemented in `project_setup.py`, and `pp.preprocess` applies it 
 | 5 | `prior_mean_purchase_value` (placeholder, negatives, blanks) | Recomputed as `prior_total_spend / prior_purchase_count` | 01 - 1.6.3, 1.7, 1.9 | 01 fix table |
 | 6 | Blank `days_since_previous_purchase` | `tenure` with 1 prior purchase; `tenure − mean_gap x (k − 1)` with >= 2; otherwise the gap to the customer's previous purchase date, also when it is in the same validation/test block; rounded to days | 01 - 1.7, 1.9 | 01 fix table; 02 - 2.1 (same-block rule) |
 | 7 | Blank `prior_mean_gap_days` | `(tenure − days_since) / (k − 1)` | 01 - 1.7, 1.9 | 01 fix table |
-| 8 | Blank `spend_365d` | 0 with no purchase in 365 days; `spend_180d` if the 180- and 365-day counts match; otherwise the 365-day rolling sum of earlier training purchases, clipped to [`spend_180d`, `prior_total_spend`] | 01 - 1.7, 1.9 | 01 fix table; 02 - 2.1 (clip) |
+| 8 | Blank `spend_365d` | 0 with no purchase in 365 days; `spend_180d` if the 180- and 365-day counts match; otherwise the 365-day rolling sum of the customer's earlier purchases, clipped to [`spend_180d`, `prior_total_spend`] | 01 - 1.7, 1.9 | 01 fix table; 02 - 2.1 (clip) |
 | 9 | Blank `prior_max_purchase_value` | Largest of the earlier `Total a Pagar`, the earlier `prior_max_purchase_value` and `prior_mean_purchase_value`, capped at `prior_total_spend` | 01 - 1.6.3.1 | 01 fix table |
 | 10 | Structural blanks in 7 history statistics | 0, plus the flags `is_first_purchase`, `history_lt_2`, `history_lt_3` | 01 - 1.9, 1.12.1; 02 - 4.1 | 01 fix table; 02 - 4.1 |
 | 11 | `Custo == 0` | `median(Custo / Total Liquido) x Total Liquido`, plus the flag `custo_unknown` | 01 - 1.6.3.2, 1.9; 02 - 2.3 (6 variants) | 02 - 2.3 |
