@@ -1,9 +1,12 @@
 {
   "model": {
-    "estimator": "AdaBoostClassifier",
+    "estimator": "HistGradientBoostingClassifier",
     "params": {
-      "learning_rate": 0.5,
-      "n_estimators": 110,
+      "early_stopping": false,
+      "l2_regularization": 10.0,
+      "max_bins": 63,
+      "max_iter": 30,
+      "max_leaf_nodes": 7,
       "random_state": 2026
     },
     "feature_selection": null,
@@ -14,36 +17,41 @@
   "decisions": [
     {
       "decision": "the shared pipeline: all columns, no scaling",
-      "section": "2.4.1 and 3.1",
-      "reason": "the selection of notebook 03 changed nothing for the final AdaBoost (+0.0012 F1, -0.0009 AUC, within 2 SEM), so it is left out; tree-based models do not require scaling; the preprocessing leaves no missing value, so there is no imputer"
+      "section": "2.4.1 and 2.4.5",
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by -0.0043 (SEM 0.0044) and ROC-AUC by +0.0042 (SEM 0.0049): no gain of 2 SEM in F1, so it is left out; a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
-      "decision": "AdaBoost with decision stumps",
-      "section": "2.4.2 and 2.4.5",
-      "reason": "highest nested validation F1 with tuned thresholds among the boosting models and lower model complexity"
+      "decision": "family: HistGradientBoostingClassifier",
+      "section": "2.4.3",
+      "reason": "chosen on the inner folds, as a setting of one combined search over the three families; best inner score of each family in the final search: AdaBoostClassifier 0.7525, GradientBoostingClassifier 0.7551, HistGradientBoostingClassifier 0.7565"
     },
     {
-      "decision": "110 estimators and learning rate 0.5",
-      "section": "2.4.5",
-      "reason": "configuration selected through inner CV in the last outer fold"
+      "decision": "l2_regularization = 10.0, learning_rate = 0.1, max_bins = 63, max_iter = 30, max_leaf_nodes = 7",
+      "section": "2.4.3",
+      "reason": "the best of the 60 combinations by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7565)"
     },
     {
       "decision": "threshold 0.44",
-      "section": "2.4.6",
-      "reason": "maximizes mean F1 across the eight out-of-time validation blocks, increasing F1 from 0.7317 to 0.7458 despite a reduction in balanced accuracy"
+      "section": "2.4.3",
+      "reason": "the cut-off of ts.THRESHOLD_GRID (0.20 to 0.80) with the highest F1 on the inner out-of-fold probabilities of the winner in the final search (inner F1 0.7522); 0.5 got no preference and no outer validation block was read"
     },
     {
-      "decision": "no calibration",
-      "section": "2.4.7",
-      "reason": "both calibration methods reduced F1 without a clear Brier score improvement"
+      "decision": "calibration: none",
+      "section": "2.4.3",
+      "reason": "chosen on the inner folds of the final search by the cross-fitted inner F1 (none 0.7522, sigmoid 0.7504, isotonic 0.7481); a tie keeps none"
+    },
+    {
+      "decision": "the tuned model, not a default",
+      "section": "2.4.3",
+      "reason": "nested F1 0.7396, ROC-AUC 0.7770; against the AdaBoost default (F1 0.7135, ROC-AUC 0.7602): F1 +0.0262 (SEM 0.0108), ROC-AUC +0.0168 (SEM 0.0046); against the Gradient Boosting default (F1 0.7076, ROC-AUC 0.7463): F1 +0.0320 (SEM 0.0172), ROC-AUC +0.0307 (SEM 0.0120); against the Histogram Gradient Boosting default (F1 0.7063, ROC-AUC 0.7523): F1 +0.0333 (SEM 0.0167), ROC-AUC +0.0247 (SEM 0.0102): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7458,
-    "AUC": 0.7728,
-    "balanced accuracy": 0.6303,
-    "Brier": 0.2024,
-    "nested F1": 0.7262,
-    "nested AUC": 0.7622
+    "F1": 0.7396,
+    "AUC": 0.777,
+    "balanced accuracy": 0.6246,
+    "Brier": 0.1947,
+    "nested F1": 0.7396,
+    "nested AUC": 0.777
   }
 }

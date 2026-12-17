@@ -3,48 +3,56 @@
     "estimator": "BaggingClassifier",
     "params": {
       "estimator": "DecisionTreeClassifier",
-      "estimator__min_samples_leaf": 25,
+      "estimator__ccp_alpha": 0.0005,
+      "estimator__criterion": "entropy",
+      "estimator__max_depth": 6,
+      "estimator__max_leaf_nodes": 16,
+      "estimator__min_impurity_decrease": 0.0005,
+      "estimator__min_samples_leaf": 75,
+      "max_features": 0.6072129610464378,
+      "max_samples": 0.5558104285055371,
       "n_estimators": 100,
       "n_jobs": -1,
       "random_state": 2026
     },
     "feature_selection": null,
     "scaler": "none",
-    "threshold": 0.41,
+    "threshold": 0.42,
     "calibration": "none"
   },
   "decisions": [
     {
       "decision": "the shared pipeline: all columns, no scaling",
-      "section": "2.3 and 2.3.9",
-      "reason": "no feature selection: on the candidate, at the best threshold of each arm, the selection of notebook 03 changes F1 by -0.0001 (SEM 0.0031), its redundancy filter or relevance gate alone by +0.0001 and -0.0014, and the 5 to 30 most important columns for the trees by at most +0.0020 (top 20, SEM 0.0024); with the number of columns chosen on the inner folds the gain is +0.0042 (SEM 0.0022, 1.9 SEM); none gains 2 SEM of F1 (2.3.9); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
+      "section": "2.3, 2.3.5 and 2.3.6",
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0039 (SEM 0.0021) and ROC-AUC by -0.0023 (SEM 0.0019): no gain of 2 SEM in F1, so it is left out (2.3.6 tests more selections on the candidate of 2.3.2, as a diagnostic); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
-      "decision": "the threshold is read for F1 (precision-recall curve), not from the ROC curve (Youden's J)",
+      "decision": "bootstrap = True, bootstrap_features = False, ccp_alpha = 0.0005, class_weight = None, criterion = entropy, max_depth = 6, max_leaf_nodes = 16, min_impurity_decrease = 0.0005, min_samples_leaf = 75, max_features = 0.6072, max_samples = 0.5558, n_estimators = 100",
       "section": "2.3.3",
-      "reason": "Youden's J chose 0.60 for the candidate and lowered F1 by 0.039 (worse in all 8 folds); J weighs both classes equally, F1 never counts a correct no"
+      "reason": "the best of the 250 combinations by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7599)"
     },
     {
-      "decision": "no calibration",
-      "section": "2.3.6",
-      "reason": "confidence already matched accuracy (0.696 against 0.706); sigmoid and isotonic raised the Brier score (+0.008 and +0.011) and lowered F1 at 0.5"
-    },
-    {
-      "decision": "the candidate: 100 trees, min_samples_leaf = 25, other settings at their defaults",
-      "section": "2.3.2, 2.3.4 and 2.3.5",
-      "reason": "the best single change of 2.3.2 (F1 0.745, ROC-AUC 0.780 against 0.697 and 0.732 for fully grown trees); neither nested search beat it; the model of the wide search: F1 0.7496 at 0.48 against 0.7508 for the candidate at 0.41 (-0.0012, SEM 0.0071); ROC-AUC 0.7785 against 0.7798"
-    },
-    {
-      "decision": "threshold 0.41",
+      "decision": "threshold 0.42",
       "section": "2.3.3",
-      "reason": "the highest mean F1 over the out-of-time predictions of the 8 validation blocks (precision-recall curve), thresholds 0.20 to 0.80 in steps of 0.01"
+      "reason": "the cut-off of ts.THRESHOLD_GRID (0.20 to 0.80) with the highest F1 on the inner out-of-fold probabilities of the winner in the final search (inner F1 0.7507); 0.5 got no preference and no outer validation block was read"
+    },
+    {
+      "decision": "calibration: none",
+      "section": "2.3.3",
+      "reason": "chosen on the inner folds of the final search by the cross-fitted inner F1 (none 0.7507, sigmoid 0.7496, isotonic 0.7478); a tie keeps none"
+    },
+    {
+      "decision": "the tuned bagging, not the default",
+      "section": "2.3.3",
+      "reason": "nested F1 0.7380, ROC-AUC 0.7793; against the default bagging (F1 0.6768, ROC-AUC 0.6753): F1 +0.0612 (SEM 0.0131), ROC-AUC +0.1040 (SEM 0.0139): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7508,
-    "AUC": 0.7798,
-    "balanced accuracy": 0.6533,
-    "nested F1": 0.7426,
+    "F1": 0.738,
+    "AUC": 0.7793,
+    "balanced accuracy": 0.6385,
+    "Brier": 0.1911,
+    "nested F1": 0.738,
     "nested AUC": 0.7793
   }
 }

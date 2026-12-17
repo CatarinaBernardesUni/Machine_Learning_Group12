@@ -18,7 +18,7 @@ Machine_Learning_Group12/
 │   │   ├── 06_final_evaluation_and_deployment.ipynb        # Final evaluation and test predictions
 │   │   ├── project_setup.py                                # Shared helpers: paths, preprocessing pipeline, scoring
 │   │   ├── selection_setup.py                              # Feature-selection strategy used inside the pipeline
-│   │   └── tuning_setup.py                                 # Fold scoring helpers for tuning (notebook 04)
+│   │   └── tuning_setup.py                                 # Selection procedure and fold scoring helpers for tuning (notebook 04)
 │   ├── logs/                                               # JSON logs of preprocessing, selection and model results
 │   └── *.pdf                                               # Project assignment
 ├── submissions/                                            # Copies of the CSVs submitted to Kaggle (see purpose.md)
@@ -64,7 +64,7 @@ How it works (02 - 1.2):
 - **Purge:** a training row whose 90-day label window reaches the validation block is removed from training.
 - Every fitted value (cleaning parameters, encodings, scalers, selectors) is learned on the training rows of the fold only.
 - **Paired comparisons:** all options are scored on the same blocks, and we report the mean fold-by-fold difference ± its SEM. An option replaces the reference only if it gains >= 2 paired SEM on F1 or ROC-AUC and loses >= 2 SEM nowhere. Ties keep the simpler option.
-- **Nested CV for tuning** (04): hyperparameters and threshold are chosen on inner purged time-ordered folds inside each outer training set. The outer block is scored once.
+- **Nested CV for tuning** (04): hyperparameters and threshold (from 2.2 on, also the calibration) are chosen on inner purged time-ordered folds inside each outer training set. The outer block is scored once. From 2.2 on, the logged model comes from the same search run once on all the training rows (section III).
 - **Deployment** (06) refits on all labelled rows; the purge only matters for validation.
 
 ---
@@ -131,8 +131,8 @@ Everything is implemented in `project_setup.py`, and `pp.preprocess` applies it 
 - **ROC-AUC:** ranking quality, independent of the threshold.
 - **Balanced accuracy:** shows what a lower threshold costs on the customers who do not return, which F1 ignores.
 - **Brier score** and reliability curves to judge calibration; precision and recall as diagnostics.
-- **Threshold:** read for F1 from the precision–recall curve (0.20 to 0.80). Youden's J on the ROC curve raises balanced accuracy but costs about 0.04 F1, so it was rejected (04 - 2.3.3, 2.5.3).
-- Each model has two scores: the **development score** (configuration and threshold chosen on the 8 validation blocks, so slightly optimistic) and the **nested score** (the whole tuning procedure, which never sees the outer block).
+- **Threshold:** a tuned setting, chosen for F1 on the inner out-of-fold probabilities among the 61 cut-offs from 0.20 to 0.80 (`ts.THRESHOLD_GRID`). 0.5 gets no preference. On the out-of-time predictions of each logged model, Youden's J on the ROC curve raises balanced accuracy but costs 0.03–0.04 F1 against 0.5 (0.11 for the MLP, whose network in fold 1 gives every customer about the same probability), so F1 is read from the precision–recall side (04 - 2.2.4, 2.3.4, 2.4.4, 2.5.4; diagnostics). The logistic regression keeps 0.5 (2.1.3).
+- **Scores:** for KNN, bagging, boosting and the MLP, every score in the log (F1, ROC-AUC, balanced accuracy, Brier) is the **nested** estimate of the selection procedure: no choice inside it sees the outer block. The search spaces of the bagging and the MLP were set after reading the outer blocks (04 - 2.3.2, 2.5.2), a step the estimate does not repeat, so those two can be slightly optimistic (04 - 1.2). The logistic regression (2.1, tuned before this procedure) keeps the default model: its log gives the out-of-time score of that fixed model, which chooses nothing on the blocks, and the nested score of its grid search, whose grid was set the same way (2.1.2).
 
 ### Feature selection strategy and results (notebook 03)
 
@@ -142,41 +142,67 @@ The result is a **rule, not a list of columns** (`FeatureSelectionStrategy`), re
 3. **Five voters:** relevance (|ρ| >= 0.10, or $\chi^2$ p < 0.05 for 0/1 columns), RFECV, forward SFS, L1 and elastic net, with widths and penalties chosen on inner purged folds. A column is kept with a net vote >= 1 (2.3–5).
 4. **Width rule:** best inner score. The one-SE rule collapsed to 2–6 columns in the small folds and lost 2.5 SEM of ROC-AUC (5.1–5.2).
 
-**Results:** the vote keeps ~23 of the 38 columns and ties with all columns at best (logistic regression −0.0055 ROC-AUC, 1.96 SEM; trees within noise). `random_noise` is never relevant (1.3). Tested again with each final model in 04, selection gains for none: the logistic regression and KNN lose a little (−0.0055 ROC-AUC and −0.0071 F1, both under 2 SEM), while bagging (−0.0001 F1; the top 20 columns by tree importance, +0.0020) and AdaBoost (+0.0012 F1) stay within noise (04 - 2.1.1, 2.3.9 and the model logs). **Every final model uses all 38 columns.**
+**Results:** the vote keeps ~23 of the 38 columns and ties with all columns at best (logistic regression −0.0055 ROC-AUC, 1.96 SEM; trees within noise). `random_noise` is never relevant (1.3). Tested again in 04 with each final model (the logistic regression at 0.5, the others with the threshold chosen on the inner folds), selection gains 2 SEM of F1 for none:
+
+| Model | ΔF1 (SEM) | ΔROC-AUC (SEM) | Section |
+|---|---|---|---|
+| Logistic regression | −0.0052 (0.0047) | −0.0055 (0.0028) | 04 - 2.1.1 |
+| KNN | +0.0150 (0.0126) | −0.0122 (0.0075) | 04 - 2.2.5 |
+| Bagging | +0.0039 (0.0021) | −0.0023 (0.0019) | 04 - 2.3.5 |
+| Boosting (HistGB) | −0.0043 (0.0044) | +0.0042 (0.0049) | 04 - 2.4.5 |
+| MLP | −0.0060 (0.0034) | −0.0077 (0.0030) | 04 - 2.5.5 |
+
+For the bagging, a selection by the trees' own importance does not pass either: +0.0088 F1 in the nested check, 1.4 SEM (04 - 2.3.6). **Every final model uses all 38 columns.**
 
 ### Optimization efforts (notebook 04)
 
-Every algorithm follows the same steps: default model -> one hyperparameter at a time -> threshold -> joint search in nested CV -> calibration (sigmoid, isotonic).
+KNN, bagging, boosting and the MLP are chosen by one procedure (04 - 1.2, `ts.inner_choice` in `tuning_setup.py`): the nested cross-validation of the logistic regression (2.1.3), run twice with the same space, scorer, number of draws and seed (steps 1 and 2), then compared with the default model (step 3):
+1. **Final choice** (`ts.final_search`): one search on all 6,469 training rows, with time-ordered purged inner folds. On those inner folds only, it ranks every combination by its best F1 over the 61 thresholds, then chooses the calibration of the winner (none, sigmoid or isotonic; a tie keeps none) and its threshold. The winner, refitted on all the training rows, is the logged model.
+2. **Estimate** (`ts.nested_search`): the same search inside each of the 8 outer folds, scored once on its validation block. Its means are the scores in the log.
+3. **Against the default**, with the rule of the logistic regression's grid search (2.1.3): the estimate is paired by fold with the default model of the section at threshold 0.5 (`ts.versus_defaults`, which applies `pp.decide`). The tuned model is kept only if it gains 2 SEM in F1 or ROC-AUC and loses 2 SEM in neither; otherwise the default stays.
 
-| Algorithm | Search | Result |
+Each search space covers the settings of its model's one-at-a-time analysis (2.2.2 to 2.5.2). The default models, the one-at-a-time sweeps, the threshold curves and the calibration checks on the outer blocks are **diagnostics**: they help to read the models but choose nothing.
+
+| Algorithm | Search space | Logged model (final search on all training rows) |
 |---|---|---|
-| Logistic regression (2.1) | Grid: L1 / L2 / elastic net x C = 0.1–10, threshold 0.30–0.70 | No gain over the default (nested F1 0.7484 vs 0.7491). Kept: L2, C = 1, threshold 0.5 |
-| KNN (2.2) | Neighbours, weights, distance; nested search | 61 neighbours, Manhattan distance, distance weights, threshold 0.44. F1 0.708 -> 0.756 |
-| Bagging (2.3) | 36-combination grid, then a 250-draw randomized search over 12 settings ranked by best F1 | Both tie with the simple candidate: 100 trees, `min_samples_leaf = 25`, threshold 0.41. The default overfits (training F1 0.98, validation 0.68) |
-| Boosting (2.4) | AdaBoost, Gradient Boosting and HistGB; randomized search per family | AdaBoost with stumps, 110 estimators, learning rate 0.5, threshold 0.44 |
-| MLP (2.5) | One at a time, then a 150-draw randomized search (L-BFGS and Adam) | L-BFGS, `alpha = 10`, one layer of 100 ReLU units, threshold 0.41. The strong penalty removes the overfitting (2.5.7) |
+| Logistic regression (2.1) | Grid: L1 / L2 / elastic net x C = 0.1–10, threshold 0.30–0.70 | No gain over the default (nested F1 0.7484 vs 0.7491). It was tuned before the procedure above, with a simpler rule (F1 at 0.5, no calibration step); through that procedure the same grid gives nested F1 0.7477, still no gain. Kept: L2, C = 1, threshold 0.5 |
+| KNN (2.2) | Grid of 54: `n_neighbors` 1–61 (9 values), uniform or distance weights, `p` = 1, 2, 3 | 61 neighbours, Manhattan distance, distance weights, threshold 0.39 |
+| Bagging (2.3) | 250 random draws over 12 settings of the bagging and its trees (2.3.3) | 100 trees of depth ≤ 6 with ≤ 16 leaves of ≥ 75 rows, entropy, light pruning, 56% of the rows and 61% of the columns per tree, threshold 0.42 |
+| Boosting (2.4) | One combined search: 20 random draws from each family's space (AdaBoost, Gradient Boosting, HistGB), 60 combinations, so the family is chosen on the inner folds like any other setting | HistGB: 30 iterations, learning rate 0.1, ≤ 7 leaves, L2 penalty 10, 63 bins, threshold 0.44 |
+| MLP (2.5) | 150 random draws (L-BFGS or Adam, then penalty, layers, activation, iterations and Adam's own settings) | L-BFGS, logistic activation, `alpha` = 0.80, layers of 32 and 16 units, at most 100 iterations, threshold 0.44. No overfitting (2.5.6) |
 
-- **Calibration** improved neither the Brier score nor F1 for any model, so all stay uncalibrated.
-- Bagging the logistic regression (+0.003 F1, a threshold effect) was not kept (2.3.8).
-- In the logistic-regression, bagging and MLP searches the best combinations tie within the inner-fold noise, so the simpler candidate is kept whenever the search does not beat it.
+**Against the default** (step 3), paired by outer fold. Every tuned model passes the rule of 2.1.3, so the tuned models are logged:
+
+| Model | Default at 0.5 (F1, ROC-AUC) | Tuned, nested (F1, ROC-AUC) | ΔF1 (SEM) | ΔROC-AUC (SEM) | Passes on |
+|---|---|---|---|---|---|
+| KNN | 0.7084, 0.7189 | 0.7442, 0.7635 | +0.0358 (0.0050) | +0.0446 (0.0128) | F1 and ROC-AUC |
+| Bagging | 0.6768, 0.6753 | 0.7380, 0.7793 | +0.0612 (0.0131) | +0.1040 (0.0139) | F1 and ROC-AUC |
+| Boosting vs AdaBoost | 0.7135, 0.7602 | 0.7396, 0.7770 | +0.0262 (0.0108) | +0.0168 (0.0046) | F1 and ROC-AUC |
+| Boosting vs Gradient Boosting | 0.7076, 0.7463 | 0.7396, 0.7770 | +0.0320 (0.0172) | +0.0307 (0.0120) | ROC-AUC |
+| Boosting vs HistGB | 0.7063, 0.7523 | 0.7396, 0.7770 | +0.0333 (0.0167) | +0.0247 (0.0102) | ROC-AUC |
+| MLP | 0.7283, 0.7769 | 0.7466, 0.7845 | +0.0183 (0.0160) | +0.0076 (0.0033) | ROC-AUC |
+
+- In the final search of every model the ten best combinations are within 0.0012–0.0045 of each other, while the inner score moves by about 0.02 between inner folds. The search chooses between near-ties, and its choice changes from one outer fold to the next. The nested estimate includes that noise.
+- **Calibration** is chosen inside each search. Every final search kept none. On the logged model of each section (04 - 1.2), sigmoid and isotonic lower the Brier score beyond noise for no model; in fold 1, with 580 training rows, sigmoid even reverses the ranking of the bagging and the MLP (04 - 2.1.4, 2.2.4, 2.3.4, 2.4.4, 2.5.4).
+- Bagging the logistic regression (+0.003 F1, a threshold effect) was not kept (2.3.6).
 
 ### Comparison of candidate models
 
-Development and nested scores from `logs/*_log.json`:
+Scores from `logs/*_log.json`. For KNN, bagging, boosting and the MLP every score is the nested estimate of their search. For the logistic regression they are the scores of the fixed default model on the 8 blocks (its Brier score is from 04 - 2.1.4); the nested estimate of its grid search is F1 0.7484 and ROC-AUC 0.7811.
 
-| Model | Threshold | F1 | ROC-AUC | Balanced acc. | Nested F1 | Nested ROC-AUC |
-|---|---|---|---|---|---|---|
-| Always positive | – | 0.7208 | 0.5000 | 0.5000 | – | – |
-| Logistic regression | 0.50 | 0.7491 | 0.7871 | 0.7175 | 0.7484 | 0.7811 |
-| KNN | 0.44 | 0.7559 | 0.7819 | 0.6757 | 0.7421 | 0.7774 |
-| Bagging | 0.41 | 0.7508 | 0.7798 | 0.6533 | 0.7426 | 0.7793 |
-| AdaBoost | 0.44 | 0.7458 | 0.7728 | 0.6303 | 0.7262 | 0.7622 |
-| **MLP** | 0.41 | **0.7571** | **0.7906** | 0.6752 | 0.7461 | **0.7856** |
+| Model | Threshold | F1 | ROC-AUC | Balanced acc. | Brier |
+|---|---|---|---|---|---|
+| Always positive | – | 0.7208 | 0.5000 | 0.5000 | – |
+| Logistic regression | 0.50 | **0.7491** | **0.7871** | **0.7175** | **0.1875** |
+| KNN | 0.39 | 0.7442 | 0.7635 | 0.6439 | 0.1986 |
+| Bagging | 0.42 | 0.7380 | 0.7793 | 0.6385 | 0.1911 |
+| Boosting (HistGB) | 0.44 | 0.7396 | 0.7770 | 0.6246 | 0.1947 |
+| MLP | 0.44 | 0.7466 | 0.7845 | 0.6701 | 0.1892 |
 
-- Every model beats the baseline mainly in **ranking** (ROC-AUC 0.77–0.79 vs 0.5); the F1 gains are small (+0.025 to +0.036).
-- The **MLP** is best on F1 and ROC-AUC, but its gain over the logistic regression (+0.008 F1) is only 1.5 SEM, and more than half of it comes from the lower threshold (+0.003 F1 at 0.5) (04 - 2.5.6).
-- The lower thresholds (0.41–0.44) buy F1 with balanced accuracy: at 0.41 the bagging and the MLP say "yes" to about 70% of customers  2.3.3, 2.5.3).
-- Three rounds of bagging tuning and two MLP searches all end at F1 ≈ 0.75 and ROC-AUC ≈ 0.78–0.79. The limit is the signal in the 38 columns, which the linear model already captures.
-- The logistic regression's development score involves no choice made on the validation blocks. The other models picked their threshold there, so their nested scores are the fairer comparison.
+- Every model beats the baseline mainly in **ranking** (ROC-AUC 0.76–0.79 against 0.5); the F1 gains are small (+0.017 to +0.028).
+- The **logistic regression** has the best score in every column. The MLP is level with it: −0.0025 F1 (SEM 0.0079, better in 4 of the 8 folds) and −0.0026 ROC-AUC (SEM 0.0040, better in 3). The bagging is below it: −0.011 F1 (SEM 0.008) and −0.008 ROC-AUC (SEM 0.004, 2 SEM) (04 - 2.5.5).
+- The tuned thresholds (0.39–0.44) trade balanced accuracy for F1: 0.62–0.67 against 0.72 for the logistic regression at 0.5. F1 never rewards a correct "no", and 56% of the purchases are followed by another.
+- All four searches end at nested F1 0.74–0.75 and ROC-AUC 0.76–0.79. The limit is the signal in the 38 columns, which the linear model already captures.
+- The scores of the four tuned models include every choice of their search (settings, calibration, threshold). The logistic regression's score involves no choice made on the validation blocks. The two are therefore comparable.
 
 Notebook 06 deploys the model whose log `DEPLOY_LOG_PATH` names; every submission is recorded in `submissions/versions_record.csv`.

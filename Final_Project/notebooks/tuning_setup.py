@@ -1,9 +1,31 @@
 """Tuning building blocks for notebook 04."""
+import hashlib
+import inspect
+import json
+import pickle
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
-from sklearn.metrics import balanced_accuracy_score, f1_score, roc_auc_score
-from sklearn.model_selection import RandomizedSearchCV
-from tqdm.auto import tqdm
+from scipy.stats import loguniform, uniform
+from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.compose import ColumnTransformer
+from sklearn.ensemble import (AdaBoostClassifier, BaggingClassifier, GradientBoostingClassifier,
+                              HistGradientBoostingClassifier)
+from sklearn.isotonic import IsotonicRegression
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import (accuracy_score, balanced_accuracy_score, brier_score_loss, f1_score, precision_score,
+                             recall_score, roc_auc_score)
+from sklearn.model_selection import GridSearchCV, ParameterSampler
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import Pipeline
+from sklearn.tree import DecisionTreeClassifier
+
+import project_setup as pp
+import selection_setup as ss
 
 
 def score_fold(model, d, threshold=0.5):
@@ -31,9 +53,6 @@ def as_results(table, instrument="LogReg"):
 # --------------------------------------------------------------------------
 # 2.1.2: one hyperparameter at a time
 # --------------------------------------------------------------------------
-import project_setup as pp
-from sklearn.metrics import precision_score, recall_score
-
 C_VALUES = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
 PENALTIES = {  # l1_ratio: 0 = L2, 1 = L1, in between = elastic net; saga is the solver that handles L1
     "L2": {"l1_ratio": 0.0},
@@ -79,16 +98,14 @@ def sweep_model(fold_data, make_model, settings, threshold=0.5, n_jobs=None):
 # --------------------------------------------------------------------------
 # 2.1.3: nested cross-validation (grid search + threshold inside each outer fold)
 # --------------------------------------------------------------------------
-import selection_setup as ss
-from sklearn.base import clone
-from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
-
 GRID_C = [0.1, 0.3, 1.0, 3.0, 10.0]
 LOGREG_GRID = [  # the values kept after 2.1.2; class_weight=None and fit_intercept=True stay at their defaults
     {"lr__l1_ratio": [0.0], "lr__C": GRID_C},                               # L2 (default solver)
     {"lr__solver": ["saga"], "lr__l1_ratio": [1.0, 0.5], "lr__C": GRID_C},  # L1 and elastic net
 ]
-THRESHOLDS = np.round(np.arange(0.30, 0.71, 0.02), 2)
+THRESHOLDS = np.round(np.arange(0.30, 0.71, 0.02), 2)  # the cut-offs of 2.1.3 only (the logistic regression)
+# the cut-offs of 2.2 to 2.5: used to rank the combinations (`best_f1`) AND to choose the threshold of the winner
+THRESHOLD_GRID = np.round(np.arange(0.20, 0.81, 0.01), 2)  # one step moves about 1.5% of the customers
 PENALTY_NAMES = {0.0: "L2", 1.0: "L1", 0.5: "elastic net"}
 
 
@@ -105,8 +122,8 @@ def inner_probabilities(model, X, y, cv, n_jobs=None):
     return np.concatenate([va for _, va in cv]), np.concatenate(probs)
 
 
-def best_threshold(y_true, proba, thresholds=THRESHOLDS):
-    """The cut-off with the highest F1 on the given probabilities."""
+def best_threshold(y_true, proba, thresholds=THRESHOLD_GRID):
+    """The cut-off with the highest F1 on the given probabilities (ties: the lowest cut-off)."""
     scores = [f1_score(y_true, proba >= t) for t in thresholds]
     return float(thresholds[int(np.argmax(scores))])
 
@@ -157,10 +174,6 @@ def search_ranking(search, top=5):
 # --------------------------------------------------------------------------
 # 2.1.4: probability calibration (calibrator fitted on the inner folds only)
 # --------------------------------------------------------------------------
-from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, brier_score_loss
-
 CALIBRATIONS = ["none", "sigmoid", "isotonic"]
 
 
@@ -220,10 +233,6 @@ def paired_vs(table, column, reference, method, by="calibration"):
 # --------------------------------------------------------------------------
 # 2.1.6: the decision log read by notebooks 05 and 06
 # --------------------------------------------------------------------------
-import json
-from pathlib import Path
-
-
 def write_tuning_log(path, model, decisions, scores):
     """Save the final model settings, the decisions (each with a stated reason) and its scores as JSON.
 
@@ -255,15 +264,21 @@ KNN_GRID = {
     "weights": ["uniform", "distance"],
     "p": [1, 2, 3]
 }
+KNN_SPACE = {f"model__{name}": values for name, values in KNN_GRID.items()}  # the same grid, for the pipeline
+
+
+def make_knn(scaler="minmax", **params):
+    """The shared pipeline for KNN: scaler on the non-binary columns -> KNeighborsClassifier.
+
+    The scaler is fitted inside every fit, so in a search it is fitted on the inner training rows only.
+    In a search the settings take the `model__` prefix of the pipeline step (e.g. `model__n_neighbors`)."""
+    return make_pipeline(KNeighborsClassifier(**params), scaler)
 
 
 
 # --------------------------------------------------------------------------
 # 2.3: bagging (nested_search and search_table work for any model with predict_proba)
 # --------------------------------------------------------------------------
-from sklearn.ensemble import BaggingClassifier
-from sklearn.tree import DecisionTreeClassifier
-
 BAG_N_ESTIMATORS = 100  # fixed after the n_estimators sweep of 2.3.2 (the curve is flat from here on)
 BAG_SWEEPS = {  # one hyperparameter at a time (2.3.2); `estimator__` = a setting of each tree
     "n_estimators": [10, 25, 50, 100, 200, 400],
@@ -271,11 +286,6 @@ BAG_SWEEPS = {  # one hyperparameter at a time (2.3.2); `estimator__` = a settin
     "max_features": [0.25, 0.5, 0.75, 1.0],
     "estimator__max_depth": [3, 5, 8, 12, None],
     "estimator__min_samples_leaf": [1, 5, 10, 25, 50, 100],
-}
-BAG_GRID = {  # the values kept after 2.3.2 (36 combinations); n_estimators is fixed, not searched
-    "max_samples": [0.1, 0.25, 0.5, 1.0],
-    "max_features": [0.25, 0.5, 1.0],
-    "estimator__min_samples_leaf": [10, 25, 50],  # max_depth is left out: it limits the same thing
 }
 BAG_CANDIDATE = {"n_estimators": BAG_N_ESTIMATORS, "estimator__min_samples_leaf": 25}  # best single change of 2.3.2
 
@@ -291,10 +301,8 @@ BAG_TREE_SWEEPS = {  # the defaults (gini, no class weights, no other limit) are
     "estimator__ccp_alpha": [0.001, 0.002],
 }
 
-# 2.3.5: the space of the wide randomized search (lists are sampled uniformly; a value listed
+# 2.3.3: the space of the wide randomized search (lists are sampled uniformly; a value listed
 # several times is drawn more often). Again no `estimator__max_features`, so it stays bagging.
-from scipy.stats import uniform
-
 BAG_SPACE = {
     "n_estimators": [100, 200, 300],
     "max_samples": uniform(0.05, 0.95),           # 5% to 100% of the rows for each tree
@@ -342,47 +350,153 @@ def one_at_a_time(sweeps, base=None):
     return {setting_label(name, v): {**base, name: v} for name, values in sweeps.items() for v in values}
 
 
-def nested_search(fold_data, model, param_grid, calibration="none", thresholds=THRESHOLDS, n_jobs=-1,
-                  n_iter=None, scoring="f1"):
-    """`nested_logreg` for any model, with a probability calibration inside the procedure.
+# --------------------------------------------------------------------------
+# ONE choice rule, `inner_choice`, is used twice:
+#   - in every outer fold of the nested cross-validation (`nested_search`): the estimate;
+#   - once on all the training rows (`final_search`): the logged model.
+# It sees only the rows it is given, through their inner time-ordered folds (`selection_setup.inner_splits`).
+# --------------------------------------------------------------------------
+CALIBRATION_CHOICES = ("none", "sigmoid", "isotonic")  # chosen on the inner folds, like the settings and the threshold
 
-    With `n_iter`, `param_grid` is a space to sample from (lists and scipy distributions) and a
-    randomized search tries `n_iter` combinations of it in each outer fold instead of the whole grid.
-    `scoring` is what the inner search ranks the combinations by (scikit-learn scorer name).
 
-    In each outer fold, using the inner folds only: the grid search chooses the settings, the
-    calibrator (`fit_calibrator`) is fitted on the inner validation probabilities of those settings,
-    and the threshold with the best F1 is chosen on the calibrated inner probabilities. The chosen
-    model is refitted on all outer training rows and scored once on the outer validation block.
+def _f1_over_thresholds(y, proba, thresholds=THRESHOLD_GRID):
+    """F1 of `proba >= t` for every t, in one pass (0 when nobody is predicted 1 and nobody is 1)."""
+    y = np.asarray(y).astype(bool)
+    pred = np.asarray(proba)[None, :] >= np.asarray(thresholds)[:, None]   # one row per threshold
+    tp = (pred & y).sum(axis=1)
+    fp = (pred & ~y).sum(axis=1)
+    fn = y.sum() - tp
+    return 2 * tp / np.maximum(2 * tp + fp + fn, 1)
 
-    `n_jobs` runs the grid search one fit per core; the model itself should then use one core
+
+def best_f1(estimator, X, y, thresholds=THRESHOLD_GRID):
+    """The scorer of every search of 2.2 to 2.5: the highest F1 of the model over the thresholds, on one inner fold.
+
+    scoring="f1" scores every model at 0.5, where a model that says "yes" to almost everyone already gets
+    the F1 of the always-positive baseline. Here every combination is scored at its own best threshold, as the
+    chosen model will be (its threshold is tuned too), so it is judged by the top of its precision-recall curve."""
+    return float(_f1_over_thresholds(y, estimator.predict_proba(X)[:, 1], thresholds).max())
+
+
+def sampled_candidates(space, n_iter, random_state=pp.RANDOM_STATE):
+    """The combinations `RandomizedSearchCV(space, n_iter=n_iter, random_state=random_state)` tries, in its order."""
+    return list(ParameterSampler(space, n_iter, random_state=random_state))
+
+
+def as_grid(candidates):
+    """A list of combinations as a `param_grid` with which GridSearchCV tries exactly those, in that order."""
+    return [{k: [v] for k, v in c.items()} for c in candidates]
+
+
+def search_space(param_grid, n_iter=None, random_state=pp.RANDOM_STATE):
+    """The combinations a search tries: the whole grid (`n_iter=None`) or the `n_iter` combinations a randomized
+    search would sample from the space. Returned as a GridSearchCV `param_grid`."""
+    if n_iter is None:
+        return list(param_grid) if isinstance(param_grid, (list, tuple)) else [param_grid]
+    return as_grid(sampled_candidates(param_grid, n_iter, random_state))
+
+
+def make_search(model, param_grid, cv, n_iter=None, scoring=best_f1, n_jobs=-1, random_state=pp.RANDOM_STATE):
+    """The search of the protocol. With `n_iter` it tries the same combinations as a RandomizedSearchCV with the
+    same space and seed, so the sampled candidates are identical in every call."""
+    return GridSearchCV(model, search_space(param_grid, n_iter, random_state),
+                        scoring=scoring, cv=cv, n_jobs=n_jobs)
+
+
+def choose_calibration(y_in, p_in, blocks, methods=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID):
+    """The calibration whose probabilities reach the highest F1 over the thresholds on the inner validation rows.
+
+    Each calibrator is fitted on the other inner validation blocks and applied to the held-out one (cross-fitting),
+    so no row is scored by a calibrator fitted on it. A calibration only moves probabilities monotonically, so it
+    changes F1 through the threshold; it wins only if it beats every method listed before it, and a tie goes to the
+    first one listed ("none", the simplest). Returns the method and the inner F1 of every method."""
+    scores = {}
+    for method in methods:
+        p = p_in.copy()
+        if method != "none":
+            for b in np.unique(blocks):
+                held = blocks == b
+                p[held] = fit_calibrator(method, p_in[~held], y_in[~held])(p_in[held])
+        scores[method] = float(_f1_over_thresholds(y_in, p, thresholds).max())
+    return max(methods, key=lambda m: scores[m]), scores   # max keeps the first of equal scores
+
+
+def inner_choice(X, y, model, param_grid, n_iter=None, scoring=best_f1,
+                 calibration=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID, n_jobs=-1, random_state=pp.RANDOM_STATE):
+    """Everything the procedure chooses, on the inner time-ordered folds of (X, y) only:
+
+    1. the settings: the search ranks every combination by `scoring` (`best_f1`: its best F1 over `thresholds`,
+       averaged over the inner folds) and keeps the best one;
+    2. the calibration (one of `calibration`, or the one given): `choose_calibration` on the inner out-of-fold
+       probabilities of the winner; the chosen calibrator is then fitted on all of them;
+    3. the threshold: the one of `thresholds` with the best F1 on the calibrated inner out-of-fold probabilities.
+
+    The winner is refitted on all of (X, y) (`refit=True`). Returns a dict with the search, the fitted model, its
+    settings, the calibration (name and fitted function), the threshold and the inner scores.
+    `n_jobs` runs the search one fit per core; the model itself should then use one core
     (e.g. `make_bagging(n_jobs=1)`), otherwise the two levels compete for the same cores.
-    Returns one row per outer fold and the fitted grid searches (one per outer fold).
+    """
+    cv = ss.inner_splits(X, y)
+    search = make_search(model, param_grid, cv, n_iter, scoring, n_jobs, random_state).fit(X, y)
+    rows_in, p_in = inner_probabilities(search.best_estimator_, X, y, cv, n_jobs=n_jobs)
+    y_in = np.asarray(y)[rows_in]
+    blocks = np.repeat(np.arange(len(cv)), [len(va) for _, va in cv])
+    methods = (calibration,) if isinstance(calibration, str) else tuple(calibration)
+    method, calibration_f1 = choose_calibration(y_in, p_in, blocks, methods, thresholds)
+    calibrate = fit_calibrator(method, p_in, y_in)
+    threshold = best_threshold(y_in, calibrate(p_in), thresholds)
+    return {"search": search, "model": search.best_estimator_, "params": search.best_params_,
+            "calibration": method, "calibrate": calibrate, "threshold": threshold,
+            "inner score": search.best_score_, "inner F1": f1_score(y_in, calibrate(p_in) >= threshold),
+            "inner F1 by calibration": calibration_f1, "inner folds": len(cv),
+            "candidates": len(search.cv_results_["params"])}
+
+
+def _shown(value):
+    """A setting as a table shows it: an estimator by its class name, a float rounded."""
+    value = _plain(value)
+    if hasattr(value, "get_params"):
+        return type(value).__name__
+    return round(value, 4) if isinstance(value, float) else value
+
+
+def settings_of(params):
+    """{short name: value} of the chosen settings, for a table."""
+    return {short_name(k): _shown(v) for k, v in params.items()}
+
+
+def nested_search(fold_data, model, param_grid, calibration=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID, n_jobs=-1,
+                  n_iter=None, scoring=best_f1, random_state=pp.RANDOM_STATE):
+    """Step 2 of the protocol, the estimate: `inner_choice` in each outer fold, scored once on its validation block.
+
+    In each outer fold, using the inner folds of its training rows only, `inner_choice` chooses the settings,
+    the calibration and the threshold; the chosen model, refitted on all the outer training rows, is scored once
+    on the outer validation block, which took no part in any choice. The mean over the outer folds estimates the
+    whole procedure, selection included. `final_search` with the same arguments makes the same choice once on all
+    the training rows; that is the logged model.
+
+    With `n_iter`, `param_grid` is a space to sample from (lists and scipy distributions) and the search tries the
+    `n_iter` combinations a randomized search with `random_state` draws, in every outer fold the same ones.
+    `scoring` ranks the combinations (default `best_f1`).
+    Returns one row per outer fold and the fitted searches (one per outer fold).
     """
     rows, searches = [], []
+    label = "inner F1" if scoring == "f1" else f"inner {getattr(scoring, '__name__', scoring)}"
     for d in fold_data:
         X_tr, y_tr, X_va, y_va = d["X_tr"], d["y_tr"], d["X_va"], d["y_va"]
-        cv = ss.inner_splits(X_tr, y_tr)
-        if n_iter is None:
-            search = GridSearchCV(model, param_grid, scoring=scoring, cv=cv, n_jobs=n_jobs)
-        else:
-            search = RandomizedSearchCV(model, param_grid, n_iter=n_iter, scoring=scoring, cv=cv,
-                                        n_jobs=n_jobs, random_state=pp.RANDOM_STATE)
-        search.fit(X_tr, y_tr)
-        searches.append(search)
-        rows_in, p_in = inner_probabilities(search.best_estimator_, X_tr, y_tr, cv, n_jobs=n_jobs)
-        y_in = y_tr.iloc[rows_in].to_numpy()
-        calibrate = fit_calibrator(calibration, p_in, y_in)
-        t = best_threshold(y_in, calibrate(p_in), thresholds)
-        best = search.best_estimator_                      # refitted on all outer training rows
+        choice = inner_choice(X_tr, y_tr, model, param_grid, n_iter, scoring,
+                              calibration, thresholds, n_jobs, random_state)
+        searches.append(choice["search"])
+        best, calibrate, t = choice["model"], choice["calibrate"], choice["threshold"]  # best: refitted on X_tr
         p_tr = calibrate(best.predict_proba(X_tr)[:, 1])
         p_va = calibrate(best.predict_proba(X_va)[:, 1])
         rows.append({
             "fold": d["id"] + 1,
-            "inner folds": len(cv),
-            **{short_name(k): (round(v, 3) if isinstance(v, float) else v) for k, v in search.best_params_.items()},
+            "inner folds": choice["inner folds"],
+            **settings_of(choice["params"]),
+            "calibration": choice["calibration"],
             "threshold": t,
-            ("inner F1" if scoring == "f1" else f"inner {getattr(scoring, '__name__', scoring)}"): search.best_score_,
+            label: choice["inner score"],
             "train F1": f1_score(y_tr, p_tr >= t),
             "F1 (0.5)": f1_score(y_va, p_va >= 0.5),
             "F1": f1_score(y_va, p_va >= t),
@@ -394,13 +508,33 @@ def nested_search(fold_data, model, param_grid, calibration="none", thresholds=T
     return pd.DataFrame(rows).set_index("fold"), searches
 
 
-def threshold_check(fold_data, make_model, thresholds=THRESHOLDS):
-    """The threshold of ONE fixed model, chosen as in `nested_search` but without the grid search.
+def final_search(X, y, model, param_grid, calibration=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID, n_jobs=-1,
+                 n_iter=None, scoring=best_f1, random_state=pp.RANDOM_STATE):
+    """Step 1 of the protocol, the final choice: `inner_choice` once, on all the training rows (X, y).
+
+    The same rule, space, scorer, `n_iter` and seed as `nested_search`, so the nested estimate is the estimate of
+    this very choice. Its fitted model, settings, calibration and threshold are what the tuning log stores; no
+    outer validation block takes part (they are inside X). Returns the dict of `inner_choice`."""
+    return inner_choice(X, y, model, param_grid, n_iter, scoring, calibration, thresholds, n_jobs, random_state)
+
+
+def choice_table(choice):
+    """One-row summary of a `final_search`: the chosen settings, calibration and threshold, and the inner scores."""
+    row = {**settings_of(choice["params"]), "calibration": choice["calibration"], "threshold": choice["threshold"],
+           "inner score (ranking)": choice["inner score"], "inner F1 at the threshold": choice["inner F1"],
+           "inner folds": choice["inner folds"], "candidates": choice["candidates"]}
+    return pd.DataFrame([row], index=["final search (all training rows)"])
+
+
+def threshold_check(fold_data, make_model, thresholds=THRESHOLD_GRID):
+    """The threshold of ONE fixed model, chosen as in `nested_search` but without the search (no calibration).
 
     In each outer fold the threshold with the best F1 is chosen on the inner validation probabilities;
     the model is refitted on all outer training rows and scored once at 0.5 and once at that threshold.
     Returns one row per outer fold and the F1 at every threshold (folds x thresholds), "inner" (where
     the threshold is chosen) and "outer" (only to see the shape of the curve: nothing is chosen on it).
+    The settings are fixed, so for settings that were picked by looking at the outer blocks, this is not the
+    estimate of a selection procedure: it leaves out the step that picked them.
     """
     rows, inner, outer = [], {}, {}
     for d in fold_data:
@@ -423,12 +557,33 @@ def threshold_check(fold_data, make_model, thresholds=THRESHOLDS):
     return pd.DataFrame(rows).set_index("fold"), curves
 
 
-# --------------------------------------------------------------------------
-# 2.3.3: the threshold swept on the out-of-time predictions (ROC rule: Youden's J; precision-recall rule: F1)
-# --------------------------------------------------------------------------
-THRESHOLD_GRID = np.round(np.arange(0.20, 0.81, 0.01), 2)  # one step moves about 1.5% of the customers
+def inner_threshold(X, y, model, thresholds=THRESHOLD_GRID, n_jobs=None):
+    """The threshold of ONE fixed model on the rows (X, y), chosen as `inner_choice` chooses it (no search, no
+    calibration): the cut-off with the best F1 on the inner out-of-fold probabilities. No outer block is read."""
+    rows_in, p_in = inner_probabilities(model, X, y, ss.inner_splits(X, y), n_jobs=n_jobs)
+    return best_threshold(np.asarray(y)[rows_in], p_in, thresholds)
 
 
+def inner_calibration(X, y, model, methods=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID, n_jobs=None):
+    """The calibration of ONE fixed model on the rows (X, y), chosen as `inner_choice` chooses it: `choose_calibration`
+    on the inner out-of-fold probabilities (cross-fitted). No outer block is read.
+    Returns the method and the inner F1 of every method."""
+    cv = ss.inner_splits(X, y)
+    rows_in, p_in = inner_probabilities(model, X, y, cv, n_jobs=n_jobs)
+    blocks = np.repeat(np.arange(len(cv)), [len(va) for _, va in cv])
+    return choose_calibration(np.asarray(y)[rows_in], p_in, blocks, methods, thresholds)
+
+
+def paired_gap(table, reference, column="F1"):
+    """Mean paired difference (table - reference) of one score over the outer folds, its SEM and the folds won."""
+    d = (table[column] - reference[column]).to_numpy()
+    return {f"d{column}": d.mean(), f"SEM d{column}": pp.sem(d), f"d{column} / SEM": d.mean() / pp.sem(d) if pp.sem(d) > 0 else 0.0,
+            "folds better": f"{int((d > 0).sum())}/{len(d)}"}
+
+
+# --------------------------------------------------------------------------
+# 2.3.4: the threshold swept on the out-of-time predictions (ROC rule: Youden's J; precision-recall rule: F1)
+# --------------------------------------------------------------------------
 def threshold_scores(y_true, proba, t):
     """F1, precision, recall, specificity, Youden's J and balanced accuracy of the predictions proba >= t."""
     y_true = np.asarray(y_true).astype(int)
@@ -458,35 +613,23 @@ def threshold_sweep(fold_probs, thresholds=THRESHOLD_GRID):
 
 
 def best_cut(sweep, metric):
-    """The threshold of `threshold_sweep` with the highest mean of `metric` over the folds."""
+    """The threshold of `threshold_sweep` with the highest mean of `metric` over the folds.
+
+    The sweep is read on the outer validation blocks, so this is a diagnostic only: never use it to choose the
+    threshold of a model that is scored or logged (`inner_choice`, `threshold_check`, `inner_threshold` do that)."""
     return float(sweep.groupby("threshold")[metric].mean().idxmax())
-
-
-def best_f1(estimator, X, y, thresholds=THRESHOLD_GRID):
-    """A scorer for a search (2.3.5): the highest F1 of the model over the thresholds, on one inner fold.
-
-    scoring="f1" scores every model at 0.5, where a model that says "yes" to almost everyone already gets
-    the F1 of the always-positive baseline. Here every model is scored at its own best threshold, as the
-    final model will be (2.3.3), so it is judged by the top of its precision-recall curve."""
-    proba = estimator.predict_proba(X)[:, 1]
-    y = np.asarray(y).astype(bool)
-    pred = proba[None, :] >= np.asarray(thresholds)[:, None]   # one row per threshold
-    tp = (pred & y).sum(axis=1)
-    fp = (pred & ~y).sum(axis=1)
-    fn = y.sum() - tp
-    return float((2 * tp / np.maximum(2 * tp + fp + fn, 1)).max())
 
 
 def search_table(search, top=5, label="inner F1"):
     """`search_ranking` for any grid: the best combinations of one search, by its mean inner score
     (`label` names that score: F1 unless the search was ranked by another one)."""
     res = search.cv_results_
-    table = pd.DataFrame([{short_name(k): v for k, v in p.items()} for p in res["params"]])
+    table = pd.DataFrame([settings_of(p) for p in res["params"]])
     table["inner F1"], table["inner F1 sd"] = res["mean_test_score"], res["std_test_score"]
     return table.nlargest(top, "inner F1").reset_index(drop=True)
 
 
-# 2.3.7: bagging the final logistic regression of 2.1.6 (L2, C = 1); each setting changes how the rows
+# 2.3.6: bagging the final logistic regression of 2.1.6 (L2, C = 1); each setting changes how the rows
 # or columns of each model are drawn, the number of models stays at BAG_N_ESTIMATORS
 BAGLR_SETTINGS = {
     "bootstrap of all rows": {},
@@ -510,10 +653,8 @@ def make_bagged_logreg(scaler="minmax", n_jobs=-1, **params):
 
 
 # --------------------------------------------------------------------------
-# 2.3.8: feature selection for the bagging
+# 2.3.6: feature selection for the bagging
 # --------------------------------------------------------------------------
-from sklearn.base import BaseEstimator, TransformerMixin
-
 BAG_SELECTION_K = [5, 10, 15, 20, 25, 30]  # columns kept by the tree-importance selector (38 = all columns)
 
 
@@ -598,74 +739,26 @@ HIST_SWEEPS = {
 }
 
 
-def nested_random_search(
-    fold_data, model, param_grid,
-    calibration="none", thresholds=THRESHOLDS,
-    n_jobs=-1, n_iter=20, random_state=None
-):
-    """Nested cross-validation using randomized hyperparameter search.
-    
-    Based on nested_search
+BOOST_N_ITER = 20  # combinations sampled from the space of each family (2.4.3), the same ones in every search
 
-    Hyperparameters, calibration and classification threshold are
-    determined using the inner folds only. The selected model is
-    evaluated on the outer validation fold.
-    """
 
-    rows, searches = [], []
+def make_boosting(model, **params):
+    """The shared pipeline (`make_pipeline`) for a boosting model: no scaler, all columns."""
+    return make_pipeline(clone(model).set_params(**params), scaler="none")
 
-    for d in fold_data:
-        X_tr, y_tr, X_va, y_va = ( d["X_tr"], d["y_tr"], d["X_va"], d["y_va"])
 
-        cv = ss.inner_splits(X_tr, y_tr)
+def boosting_candidates(families, spaces, n_iter=BOOST_N_ITER, random_state=pp.RANDOM_STATE):
+    """The candidates of the boosting search (2.4.3): for each family, the `n_iter` combinations a randomized search
+    with `random_state` samples from its space (as the earlier search of each family did), each carrying the
+    estimator of its family in the pipeline step `model`. One search over all of them ranks the three families
+    together, so the family is chosen like any other setting: by the best inner score."""
+    return [{"model": estimator, **c} for name, estimator in families.items()
+            for c in sampled_candidates(spaces[name], n_iter, random_state)]
 
-        search = RandomizedSearchCV(
-            model,
-            param_distributions=param_grid,
-            n_iter=n_iter,
-            scoring="f1",
-            cv=cv,
-            n_jobs=n_jobs,
-            random_state=random_state
-        ).fit(X_tr, y_tr)
-
-        searches.append(search)
-
-        rows_in, p_in = inner_probabilities(search.best_estimator_, X_tr, y_tr, cv, n_jobs=n_jobs)
-
-        y_in = y_tr.iloc[rows_in].to_numpy()
-        calibrate = fit_calibrator(calibration, p_in, y_in)
-        t = best_threshold(y_in, calibrate(p_in), thresholds)
-
-        best = search.best_estimator_
-        p_tr = calibrate(best.predict_proba(X_tr)[:, 1])
-        p_va = calibrate(best.predict_proba(X_va)[:, 1])
-
-        rows.append({
-            "fold": d["id"] + 1,
-            "inner folds": len(cv),
-            **{short_name(k): v for k, v in search.best_params_.items()},
-            "threshold": t,
-            "inner F1": search.best_score_,
-            "train F1": f1_score(y_tr, p_tr >= t),
-            "F1 (0.5)": f1_score(y_va, p_va >= 0.5),
-            "F1": f1_score(y_va, p_va >= t),
-            "AUC": roc_auc_score(y_va, p_va),
-            "balanced accuracy (0.5)": balanced_accuracy_score(
-                y_va, p_va >= 0.5
-            ),
-            "balanced accuracy": balanced_accuracy_score(y_va, p_va >= t),
-            "Brier": brier_score_loss(y_va, p_va),
-        })
-
-    return pd.DataFrame(rows).set_index("fold"), searches
 
 # --------------------------------------------------------------------------
 # 2.5: neural network (multilayer perceptron)
 # --------------------------------------------------------------------------
-from sklearn.neural_network import MLPClassifier
-from scipy.stats import loguniform
-
 MLP_SWEEPS = {  # one hyperparameter at a time on scikit-learn's default network (2.5.2); values from weeks 12 and 13
     "hidden_layer_sizes": [(4,), (8,), (16,), (32,), (64,), (100,), (16, 16), (64, 32), (32, 64, 32)],
     "activation": ["identity", "logistic", "tanh", "relu"],
@@ -685,7 +778,7 @@ MLP_CANDIDATE_SWEEPS = {  # the network itself, one at a time on top of MLP_CAND
     "max_iter": [50, 100, 500],
 }
 
-# 2.5.4: the space of the nested randomized search. A list of two spaces: each draw first picks one of them,
+# 2.5.3: the space of the nested randomized search. A list of two spaces: each draw first picks one of them,
 # so L-BFGS and Adam get half of the draws each, and the settings of Adam's mini-batches go only with Adam.
 # SGD is left out (it underfits in 2.5.2) and so is the identity activation (the network is then a logistic
 # regression, already tuned in 2.1).
@@ -747,11 +840,6 @@ def train_validation(fold_data, models, n_jobs=None):
 # --------------------------------------------------------------------------
 # The shared pipeline of every model, and how a tuning log describes it (read by notebook 06)
 # --------------------------------------------------------------------------
-from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import AdaBoostClassifier, GradientBoostingClassifier, HistGradientBoostingClassifier
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.pipeline import Pipeline
-
 SPEC_KEYS = ("estimator", "params", "feature_selection", "scaler", "threshold", "calibration")
 ESTIMATORS = {cls.__name__: cls for cls in (
     LogisticRegression, KNeighborsClassifier, DecisionTreeClassifier, BaggingClassifier,
@@ -856,8 +944,186 @@ def pipeline_from_spec(spec, preselected=False):
     select = None
     if spec["feature_selection"] and not preselected:
         fs = dict(spec["feature_selection"])
-        if fs.get("method") == "tree_importance":   # the selector of 2.3.8
+        if fs.get("method") == "tree_importance":   # the selector of 2.3.6
             select = TreeImportanceSelector(k=fs["k"], params=fs["params"])
         else:                                        # the strategy of notebook 03
             select = ss.build_strategy(fs)
     return make_pipeline(make_estimator(spec["estimator"], spec["params"]), spec["scaler"], select)
+
+
+# --------------------------------------------------------------------------
+# 2.2 to 2.5: one search = the final choice (step 1) and the nested estimate (step 2), with the same arguments
+# --------------------------------------------------------------------------
+TUNING_CACHE = Path(__file__).resolve().with_name("tuning_cache")  # delete the folder to recompute every run
+
+BOOST_FAMILIES = {  # the three families of 2.4, with the settings of their default models in 2.4.1
+    "AdaBoost": AdaBoostClassifier(random_state=pp.RANDOM_STATE),
+    "Gradient Boosting": GradientBoostingClassifier(random_state=pp.RANDOM_STATE),
+    "Histogram Gradient Boosting": HistGradientBoostingClassifier(random_state=pp.RANDOM_STATE, early_stopping=False),
+}
+BOOST_SPACES = {  # the one-at-a-time values of 2.4.2, as the space of each family in the pipeline
+    "AdaBoost": {f"model__{k}": v for k, v in ADA_SWEEPS.items()},
+    "Gradient Boosting": {f"model__{k}": v for k, v in GB_SWEEPS.items()},
+    "Histogram Gradient Boosting": {f"model__{k}": v for k, v in HIST_SWEEPS.items()},
+}
+
+
+def _describe(value):
+    """A description of a value that is the same in every session (no memory address, no global random state)."""
+    value = _plain(value)
+    if isinstance(value, (pd.DataFrame, pd.Series)):
+        cols = tuple(map(str, value.columns)) if isinstance(value, pd.DataFrame) else (str(value.name),)
+        return ("pandas", cols, hashlib.sha256(pd.util.hash_pandas_object(value, index=True).to_numpy().tobytes()).hexdigest())
+    if isinstance(value, np.ndarray):
+        return ("array", value.dtype.str, value.shape, hashlib.sha256(np.ascontiguousarray(value).tobytes()).hexdigest())
+    if hasattr(value, "get_params"):  # an estimator: its class and every setting
+        return (type(value).__name__, tuple(sorted((k, _describe(v)) for k, v in value.get_params(deep=False).items())))
+    if hasattr(value, "dist") and hasattr(value, "args"):  # a frozen scipy distribution
+        return ("distribution", value.dist.name, _describe(list(value.args)), _describe(dict(value.kwds)))
+    if isinstance(value, dict):
+        return ("dict", tuple(sorted((str(k), _describe(v)) for k, v in value.items())))
+    if isinstance(value, (list, tuple)):
+        return (type(value).__name__, tuple(_describe(v) for v in value))
+    if callable(value):
+        return ("callable", getattr(value, "__module__", ""), getattr(value, "__qualname__", repr(value)))
+    return repr(value)
+
+
+def _choice_code():
+    """The source of every function the choice depends on: changing one of them invalidates the cache."""
+    functions = (inner_choice, nested_search, final_search, make_search, search_space, sampled_candidates,
+                 choose_calibration, fit_calibrator, best_threshold, best_f1, _f1_over_thresholds, inner_probabilities,
+                 _fit_predict, ss.inner_splits, pp.PurgedTimeSeriesSplit)
+    return [inspect.getsource(f) for f in functions]
+
+
+def _record(search):
+    """What a table needs from a fitted search (its fitted models are not kept): the scores of every combination."""
+    res = search.cv_results_
+    kept = {k: res[k] for k in ("params", "mean_test_score", "std_test_score", "rank_test_score")}
+    kept.update({k: v for k, v in res.items() if k.startswith("split") and k.endswith("_test_score")})
+    return SimpleNamespace(cv_results_=kept, best_params_=search.best_params_, best_score_=float(search.best_score_),
+                           best_index_=int(search.best_index_))
+
+
+def run_procedure(name, fold_data, X_all, y_all, model, param_grid, *, n_iter=None, scoring=best_f1,
+                  calibration=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID, n_jobs=-1,
+                  random_state=pp.RANDOM_STATE, cache=True):
+    """One selection procedure, run twice with the same arguments (`inner_choice` both times):
+
+    - the nested estimate (`nested_search` on the outer folds): one row per outer fold, scored once on its block;
+    - the final choice (`final_search` on all the training rows X_all, y_all): the settings, calibration and
+      threshold that the tuning log stores.
+
+    With `cache`, the result is saved in TUNING_CACHE under a key made of the data, every argument and the source
+    of the functions of the choice, and read back when the same procedure runs again (in the notebook or in a
+    script); anything that changes the result changes the key. The fitted models are not kept: the log stores the
+    settings and notebook 06 refits them. Returns a dict with "nested" (table), "searches" (the scores of every
+    combination in each outer fold), "final" (the choice on all rows; "search" holds its scores), "procedure"
+    (the size of the search) and "seconds" (the time it took when it was computed)."""
+    args = dict(model=model, param_grid=param_grid, calibration=calibration, thresholds=thresholds, n_iter=n_iter,
+                scoring=scoring, random_state=random_state)
+    key = hashlib.sha256(repr(_describe({"data": [{k: d[k] for k in ("id", "X_tr", "y_tr", "X_va", "y_va")}
+                                                   for d in fold_data],
+                                          "all": (X_all, y_all), "args": args, "code": _choice_code()})).encode())
+    path = TUNING_CACHE / f"{name.split(':')[0].strip().replace(' ', '_')}-{key.hexdigest()[:20]}.pkl"
+    if cache and path.exists():
+        return pickle.loads(path.read_bytes())
+
+    start = time.perf_counter()
+    nested, searches = nested_search(fold_data, model, param_grid, calibration, thresholds, n_jobs, n_iter, scoring,
+                                     random_state)
+    choice = final_search(X_all, y_all, model, param_grid, calibration, thresholds, n_jobs, n_iter, scoring,
+                          random_state)
+    methods = (calibration,) if isinstance(calibration, str) else tuple(calibration)
+    result = {
+        "name": name, "nested": nested, "searches": [_record(s) for s in searches],
+        "final": {**{k: v for k, v in choice.items() if k not in ("search", "model", "calibrate")},
+                  "search": _record(choice["search"])},
+        "procedure": {"candidates": choice["candidates"], "calibrations": methods, "n_iter": n_iter,
+                      "scoring": getattr(scoring, "__name__", scoring)},
+        "seconds": time.perf_counter() - start,
+    }
+    if cache:
+        TUNING_CACHE.mkdir(exist_ok=True)
+        (TUNING_CACHE / ".gitignore").write_text("# results of tuning_setup.run_procedure, rebuilt by notebook 04\n*\n")
+        path.write_bytes(pickle.dumps(result))
+    return result
+
+
+def chosen_model(model, params):
+    """The unfitted model a search chose: `model` with the chosen settings."""
+    return clone(model).set_params(**clone(params, safe=False))
+
+
+def boosting_grid(n_iter=BOOST_N_ITER, families=None):
+    """The combined space of the three families as a list of combinations (`boosting_candidates`), in grid form."""
+    families = families or list(BOOST_FAMILIES)
+    return as_grid(boosting_candidates({f: BOOST_FAMILIES[f] for f in families},
+                                       {f: BOOST_SPACES[f] for f in families}, n_iter))
+
+
+# --------------------------------------------------------------------------
+# The search of each model in 2.2 to 2.5 (the arguments of `run_procedure`): its model and its space
+# --------------------------------------------------------------------------
+def knn_search(scaler="minmax"):
+    """The whole grid of 2.2.3: 54 combinations."""
+    return dict(model=make_knn(scaler), param_grid=KNN_SPACE)
+
+
+def bagging_search():
+    """250 combinations sampled from the space of 2.3.3. The search fits one combination per core, so each bagging
+    uses a single core (`n_jobs=1`)."""
+    return dict(model=make_bagging(n_jobs=1), param_grid=BAG_SPACE, n_iter=BAG_N_ITER)
+
+
+def boosting_search():
+    """One combined space of the three families (2.4.3): 20 sampled combinations of each."""
+    return dict(model=make_boosting(BOOST_FAMILIES["AdaBoost"]), param_grid=boosting_grid())
+
+
+def mlp_search(scaler="minmax"):
+    """150 combinations sampled from the space of 2.5.3."""
+    return dict(model=make_mlp(scaler), param_grid=MLP_SPACE, n_iter=MLP_N_ITER)
+
+
+def versus_defaults(nested, defaults, instrument, z=2.0):
+    """Step 3 of the protocol, the rule of 2.1.3: the tuned model (its nested estimate) against each default model of
+    its section at threshold 0.5, paired by outer fold (`pp.paired_board` and `pp.decide`). The tuned model is kept
+    only if it passes against every default: a gain of at least z paired SEM in F1 or in ROC-AUC, and no loss of
+    z SEM in either. Returns one row per default."""
+    rows = {}
+    for name, table in defaults.items():
+        pair = {name: as_results(table, instrument), "tuned (nested)": as_results(nested, instrument)}
+        board = pp.paired_board(pair, instrument, name, z).loc["tuned (nested)"]
+        rows[name] = {"default F1": table["F1"].mean(), "tuned F1": board["F1"], "dF1": board["dF1"],
+                      "SEM F1": board["SEM F1"], "wins F1": board["wins F1"],
+                      "default AUC": table["AUC"].mean(), "tuned AUC": board["AUC"], "dAUC": board["dAUC"],
+                      "SEM AUC": board["SEM AUC"], "wins AUC": board["wins AUC"],
+                      "passes the rule": bool(pp.decide(pair, name, z).loc["tuned (nested)", "passes the rule"])}
+    return pd.DataFrame.from_dict(rows, orient="index")
+
+
+def versus_defaults_text(table):
+    """The sentence of a tuning log about step 3 (`versus_defaults`)."""
+    gaps = "; ".join(f"against the {name} (F1 {r['default F1']:.4f}, ROC-AUC {r['default AUC']:.4f}): F1 "
+                     f"{r['dF1']:+.4f} (SEM {r['SEM F1']:.4f}), ROC-AUC {r['dAUC']:+.4f} (SEM {r['SEM AUC']:.4f})"
+                     for name, r in table.iterrows())
+    verdict = ("it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model "
+               "is logged" if table["passes the rule"].all()
+               else "it does not pass the rule of 2.1.3, so the default should be kept")
+    return (f"nested F1 {table['tuned F1'].iloc[0]:.4f}, ROC-AUC {table['tuned AUC'].iloc[0]:.4f}; "
+            f"{gaps}: {verdict}")
+
+
+def selection_check(fold_data, fold_data_selected, make_model):
+    """The feature selection of notebook 03 for one fixed model: the model on all the columns and on the columns the
+    strategy keeps (fitted on each outer training fold), each with its threshold chosen on the inner folds
+    (`threshold_check`). Returns the paired differences (selection - all columns) in F1 and ROC-AUC, and both tables."""
+    all_columns, _ = threshold_check(fold_data, make_model)
+    selected, _ = threshold_check(fold_data_selected, make_model)
+    gap = {**paired_gap(selected, all_columns, "F1"), **paired_gap(selected, all_columns, "AUC")}
+    gap.pop("folds better")  # the AUC entry overwrote the F1 one: both are recomputed below
+    gap["folds better F1"] = f"{int((selected['F1'] > all_columns['F1']).sum())}/{len(selected)}"
+    gap["folds better AUC"] = f"{int((selected['AUC'] > all_columns['AUC']).sum())}/{len(selected)}"
+    return gap, all_columns, selected
