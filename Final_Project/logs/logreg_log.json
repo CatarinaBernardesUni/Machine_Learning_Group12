@@ -28,20 +28,20 @@
     },
     {
       "decision": "threshold 0.5",
-      "section": "2.1.3",
-      "reason": "the threshold chosen on the inner folds was close to 0.5 and did not improve the nested F1"
+      "section": "2.1.4",
+      "reason": "the threshold chosen on the inner folds (thresholds 0.20 to 0.80) did not pass the rule of 2.1.3 against 0.5 (F1 0.7443 against 0.7491), so 0.5 is kept; no outer validation block was read. The best-F1 threshold of the out-of-time sweep (0.47) is a diagnostic only: chosen and scored on the same blocks, F1 +0.0045 against 0.5"
     },
     {
       "decision": "calibration: none",
-      "section": "2.1.4",
-      "reason": "chosen on the inner folds of all the training rows by the cross-fitted inner F1 (none 0.7554, sigmoid 0.7504, isotonic 0.7502); a tie keeps none. On the outer blocks (diagnostic) confidence already matched accuracy, and sigmoid and isotonic raised the Brier score and lowered F1"
+      "section": "2.1.5",
+      "reason": "chosen on the inner folds of all the training rows by the inner F1, each inner block calibrated on the earlier ones (none 0.7554, sigmoid 0.7516, isotonic 0.7476); a tie keeps none. On the outer blocks (diagnostic) confidence already matched accuracy, and sigmoid and isotonic raised the Brier score and lowered F1"
     }
   ],
   "scores": {
     "F1": 0.7491,
     "AUC": 0.7871,
     "balanced accuracy": 0.7175,
-    "nested F1": 0.7484,
-    "nested AUC": 0.7811
+    "nested F1": 0.7442,
+    "nested AUC": 0.7846
   }
 }

@@ -20,7 +20,7 @@
     {
       "decision": "n_neighbors = 61, p = 1, weights = distance",
       "section": "2.2.3",
-      "reason": "the best of the 54 combinations of ts.KNN_GRID by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7589)"
+      "reason": "the best of the 72 combinations of ts.KNN_GRID by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7589)"
     },
     {
       "decision": "threshold 0.39",
@@ -30,20 +30,20 @@
     {
       "decision": "calibration: none",
       "section": "2.2.3",
-      "reason": "chosen on the inner folds of the final search by the cross-fitted inner F1 (none 0.7543, sigmoid 0.7542, isotonic 0.7506); a tie keeps none"
+      "reason": "chosen on the inner folds of the final search by the inner F1, each inner block calibrated on the earlier ones (none 0.7543, sigmoid 0.7533, isotonic 0.7487); a tie keeps none"
     },
     {
       "decision": "the tuned KNN, not the default",
       "section": "2.2.3",
-      "reason": "nested F1 0.7442, ROC-AUC 0.7635; against the default KNN (F1 0.7084, ROC-AUC 0.7189): F1 +0.0358 (SEM 0.0050), ROC-AUC +0.0446 (SEM 0.0128): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
+      "reason": "nested F1 0.7436, ROC-AUC 0.7628; against the default KNN (F1 0.7084, ROC-AUC 0.7189): F1 +0.0352 (SEM 0.0034), ROC-AUC +0.0439 (SEM 0.0123): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7442,
-    "AUC": 0.7635,
-    "balanced accuracy": 0.6439,
-    "Brier": 0.1986,
-    "nested F1": 0.7442,
-    "nested AUC": 0.7635
+    "F1": 0.7436,
+    "AUC": 0.7628,
+    "balanced accuracy": 0.6371,
+    "Brier": 0.1994,
+    "nested F1": 0.7436,
+    "nested AUC": 0.7628
   }
 }

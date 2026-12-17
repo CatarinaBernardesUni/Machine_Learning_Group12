@@ -36,20 +36,20 @@
     {
       "decision": "calibration: none",
       "section": "2.5.3",
-      "reason": "chosen on the inner folds of the final search by the cross-fitted inner F1 (none 0.7596, sigmoid 0.7538, isotonic 0.7579); a tie keeps none"
+      "reason": "chosen on the inner folds of the final search by the inner F1, each inner block calibrated on the earlier ones (none 0.7596, sigmoid 0.7551, isotonic 0.7544); a tie keeps none"
     },
     {
       "decision": "the tuned network, not the default",
       "section": "2.5.3",
-      "reason": "nested F1 0.7466, ROC-AUC 0.7845; against the default network (F1 0.7283, ROC-AUC 0.7769): F1 +0.0183 (SEM 0.0160), ROC-AUC +0.0076 (SEM 0.0033): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
+      "reason": "nested F1 0.7508, ROC-AUC 0.7831; against the default network (F1 0.7283, ROC-AUC 0.7769): F1 +0.0225 (SEM 0.0149), ROC-AUC +0.0063 (SEM 0.0030): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7466,
-    "AUC": 0.7845,
-    "balanced accuracy": 0.6701,
-    "Brier": 0.1892,
-    "nested F1": 0.7466,
-    "nested AUC": 0.7845
+    "F1": 0.7508,
+    "AUC": 0.7831,
+    "balanced accuracy": 0.6708,
+    "Brier": 0.1898,
+    "nested F1": 0.7508,
+    "nested AUC": 0.7831
   }
 }
