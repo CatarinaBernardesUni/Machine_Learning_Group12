@@ -1,6 +1,5 @@
 {
   "strategy": {
-    "alpha": 0.05,
     "inner_splits": 4,
     "min_net_vote": 1,
     "min_relevance": 0.1,
@@ -25,50 +24,50 @@
     {
       "decision": "redundancy check",
       "choice": "|Spearman| >= 0.98; the less relevant copy is dropped",
-      "reason": "0.98 is the only threshold that stays inside the noise (logistic regression F1 -0.0039 +/- 0.0022, AUC -0.0007 +/- 0.0009); 0.95, 0.90 (homework) and 0.80 lose 3.4, 3.2 and 3.7 SEM of F1; it removes the exact copies of the amounts (Total Liquido, Total a Pagar)",
+      "reason": "the thresholds that stay inside the noise are 0.98; 0.98 is the loosest and loses the least (logistic regression -0.0039 +/- 0.0022 F1 (-1.8 SEM, 0/8 folds won), -0.0007 +/- 0.0009 AUC (-0.8 SEM, 5/8 folds won)); 0.95, 0.90 (homework) and 0.80 give -0.0064 +/- 0.0017 F1 (-3.7 SEM, 1/8 folds won), -0.0076 +/- 0.0026 F1 (-2.9 SEM, 2/8 folds won) and -0.0099 +/- 0.0027 F1 (-3.6 SEM, 1/8 folds won); on the development fold it removes Total a Pagar, Total Liquido",
       "columns_left": 35.5
     },
     {
       "decision": "relevance check",
-      "choice": "one vote (|rho| >= 0.10, or chi-square p < 0.05 for 0/1 columns), not a gate",
-      "reason": "as a hard gate it loses 0.0072 AUC (2.7 SEM) for the logistic regression and keeps 21 columns, so it is one vote of five, as in the homework, not a filter",
-      "columns_left": 20.8
+      "choice": "one vote (|Spearman rho| for measurements, Cramer's V for 0/1 columns, at least 0.10), not a gate",
+      "reason": "as a hard gate it gives the logistic regression -0.0092 +/- 0.0030 AUC (-3.1 SEM, 1/8 folds won) and keeps 20.0 columns, so it is one vote of five, as in the homework, not a filter",
+      "columns_left": 20.0
     },
     {
       "decision": "wrappers",
       "choice": "RFECV (width with the best inner score) and forward SFS at the same width",
-      "reason": "with the one-SE width of the homework RFECV alone loses 0.0088 AUC (2.8 SEM) and SFS 0.0117 AUC (1.4 SEM, very large spread) for the logistic regression at about 16 columns, and the width is erratic with 2 to 4 inner folds (2, 4, 30, 6, 6, 30, 23, 26 columns); with the best width RFECV alone still loses 0.0076 AUC (2.1 SEM), but its widths are steadier (2, 4, 30, 10, 33, 35, 34, 35)",
+      "reason": "with the one-SE width of the homework RFECV alone gives the logistic regression -0.0086 +/- 0.0031 AUC (-2.8 SEM, 1/8 folds won) and SFS -0.0119 +/- 0.0087 AUC (-1.4 SEM, 2/8 folds won) at 15.9 columns, and the width is erratic with 2 to 4 inner folds (2, 4, 30, 6, 6, 30, 23, 26 columns); with the best width RFECV alone gives -0.0074 +/- 0.0036 AUC (-2.1 SEM, 2/8 folds won), with widths 2, 4, 30, 10, 33, 35, 34, 35",
       "columns_left": 22.9
     },
     {
       "decision": "L1",
-      "choice": "L1 logistic regression, penalty by the one-SE rule",
-      "reason": "alone it loses 0.0094 F1 (2.5 SEM) for the logistic regression at 19.5 columns",
-      "columns_left": 19.5
+      "choice": "L1 logistic regression, penalty with the best inner score (the width rule of 5.2)",
+      "reason": "alone it gives the logistic regression -0.0034 +/- 0.0023 F1 (-1.5 SEM, 0/8 folds won) and -0.0014 +/- 0.0010 AUC (-1.4 SEM, 5/8 folds won) at 28.2 columns; with the one-SE penalty of the homework -0.0094 +/- 0.0037 F1 (-2.5 SEM, 1/8 folds won) at 19.5 columns",
+      "columns_left": 28.2
     },
     {
       "decision": "elastic net",
-      "choice": "elastic-net logistic regression, penalty by the one-SE rule",
-      "reason": "alone it loses 0.0040 F1 (2.0 SEM) at 25.1 columns, the mildest of the model-based stages",
-      "columns_left": 25.1
+      "choice": "elastic-net logistic regression, penalty with the best inner score (the width rule of 5.2)",
+      "reason": "alone it gives the logistic regression -0.0024 +/- 0.0009 F1 (-2.8 SEM, 2/8 folds won) and -0.0039 +/- 0.0030 AUC (-1.3 SEM, 2/8 folds won) at 26.8 columns; with the one-SE penalty of the homework -0.0042 +/- 0.0020 F1 (-2.1 SEM, 2/8 folds won) at 25.1 columns",
+      "columns_left": 26.8
     },
     {
       "decision": "vote",
       "choice": "keep a column with more votes in favour than against",
-      "reason": "with the one-SE width the vote keeps 20 columns on average and loses 0.0068 AUC (2.5 SEM) for the logistic regression (about 0 in the folds where it keeps 28 to 31 columns, -0.0096 to -0.0167 where it keeps 3 to 20); with the best width it keeps 23.1 and loses 0.0055 +/- 0.0028 AUC and 0.0052 +/- 0.0047 F1, both within 2 SEM; the trees cannot tell under either rule",
-      "columns_left": 23.1
+      "reason": "with the one-SE width the vote keeps 20.0 columns on average and gives the logistic regression -0.0078 +/- 0.0031 AUC (-2.5 SEM, 2/8 folds won); with the best width it keeps 25.4 and gives -0.0062 +/- 0.0035 AUC (-1.8 SEM, 3/8 folds won) and -0.0026 +/- 0.0019 F1 (-1.4 SEM, 3/8 folds won); the trees cannot tell under either rule (-0.0074 +/- 0.0071 AUC (-1.0 SEM, 3/8 folds won) and -0.0033 +/- 0.0038 AUC (-0.9 SEM, 1/8 folds won))",
+      "columns_left": 25.4
     },
     {
       "decision": "width rule",
-      "choice": "the width with the best inner score (width_rule='best'), not the one-SE rule of the homework",
-      "reason": "the best-width vote is the only variant of the full strategy that loses less than 2 SEM on every score for both instruments (logistic regression AUC -0.0055 +/- 0.0028, 1.96 SEM; trees AUC -0.0048 +/- 0.0056), while the one-SE vote loses 0.0068 AUC (2.5 SEM); the margin is thin and the two smallest folds still pick 2 and 4 RFECV columns",
-      "columns_left": 23.1
+      "choice": "the width and the penalties with the best inner score (width_rule='best'), not the one-SE rule of the homework",
+      "reason": "the best-width vote is the only variant of the full strategy that loses less than 2 SEM on every score for both instruments, while the one-SE vote does not (logistic regression -0.0078 +/- 0.0031 AUC (-2.5 SEM, 2/8 folds won)); the margin is thin and the smallest folds still pick very few RFECV columns (2, 4, 30, 10, 33, 35, 34, 35)",
+      "columns_left": 25.4
     },
     {
       "decision": "where it is used",
       "choice": "an option inside each model pipeline of notebook 04, refitted on every training fold; never a list of columns",
       "reason": "at best selection ties with all columns, for neither algorithm family does it gain, and it costs the logistic regression when it narrows too much, so it enters notebook 04 as an option of each model pipeline, judged by the paired rule for that algorithm (notebook 04, section 3); the columns are decided inside each fit and never stored",
-      "columns_left": 23.1
+      "columns_left": 25.4
     }
   ]
 }

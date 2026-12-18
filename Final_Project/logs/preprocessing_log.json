@@ -29,49 +29,49 @@
     {
       "decision": "lookups of a validation/test row",
       "choice": "every earlier purchase of the customer, including earlier rows of the same block",
-      "reason": "the date, amount and category of a purchase that has already happened are known and carry no target; when a validation/test row read the training rows only, a customer's earlier purchases in the same block were skipped: the gap was left blank or measured to an older purchase (4 rows: 255 instead of 3 days, 425 instead of 63), a blank spend_365d was rebuilt from the training-period purchases only (29 test rows, median 3,394 instead of 6,515) and a blank category took an older value; the values now match the cleaning of the same rows as training rows, no training row changes, and no missing value is left, so no model pipeline needs an imputer",
-      "rows_affected": 188
+      "reason": "the date, amount and category of a purchase that has already happened are known and carry no target; against a cleaning that reads only the rows before the block, 192 validation rows of the 8 blocks change: 4 gaps that were left blank or measured to an older purchase, 127 blank spend_365d values rebuilt without the earlier purchases of the block, and 52 rows whose blank or unseen category took an older value; the values now match the cleaning of the same rows as training rows, no training row changes, and no missing value is left, so no model pipeline needs an imputer",
+      "rows_affected": 192
     },
     {
       "decision": "Custo",
       "choice": "Custo == 0 -> ratio, flag=True",
-      "reason": "486 sales record a zero cost; none of five alternatives passes the rule against ratio x Total Liquido + flag; the fill does not matter while the flag is kept, and keeping the zero without the flag loses 0.0024 F1 (5.4 SEM) for the logistic regression",
+      "reason": "486 sales record a zero cost; none of five alternatives passes the rule against ratio x Total Liquido + flag; the fill does not matter while the flag is kept, and keeping the zero without the flag gives the logistic regression -0.0024 +/- 0.0005 F1 (-5.4 SEM, 0/8 folds won)",
       "rows_affected": 486
     },
     {
       "decision": "payment_type, salesperson, transport_method",
       "choice": "blank -> customer",
-      "reason": "the training mode lost 0.0074 AUC for the trees (3.1 SEM); the own level tied; the customer's last known value is also the choice argued in 01, 1.9",
+      "reason": "the training mode gave the trees -0.0077 +/- 0.0024 AUC (-3.1 SEM, 1/8 folds won); the own level tied; the customer's last known value is also the choice argued in 01, 1.9",
       "rows_affected": 574
     },
     {
       "decision": "19 skewed amount, time and gap columns",
       "choice": "log1p (monetary + time)",
-      "reason": "log1p beat keeping every value by 0.0223 F1 (2.9 SEM, 8 of 8 folds) for the logistic regression and the trees are indifferent; row-dropping rules lose rows and shift the target rate; no alternative passed the rule",
+      "reason": "keeping every value instead gave the logistic regression -0.0224 +/- 0.0076 F1 (-2.9 SEM, 0/8 folds won) under robust scaling and log1p beats it under min-max too (+0.0247 +/- 0.0057 F1 (+4.4 SEM, 8/8 folds won)); the trees are indifferent; the row-dropping rules keep 49% and 83% of the training rows and shift the target rate; no alternative passed the rule",
       "rows_affected": 6469
     },
     {
       "decision": "engineered features (3 short-history flags)",
       "choice": "short-history flags kept; others not",
-      "reason": "dropping years_as_customer and has_desc_global raised logistic-regression F1 by 0.0083 (2.3 SEM, 6 of 8 folds) with AUC unchanged; it ties with dropping only years_as_customer, so the simpler set wins",
+      "reason": "dropping years_as_customer and has_desc_global gave the logistic regression +0.0083 +/- 0.0037 F1 (+2.2 SEM, 6/8 folds won) with the AUC unchanged, the only alternative of 4.1 to pass the rule; it ties with dropping only years_as_customer (+0.0074 +/- 0.0038 F1 (+2.0 SEM, 6/8 folds won)), so the simpler set wins",
       "rows_affected": 1413
     },
     {
       "decision": "customer_since_year",
       "choice": "kept",
-      "reason": "dropping it passes neither way: logistic regression F1 +0.0031 +/- 0.0036 and AUC -0.0016 +/- 0.0012, trees F1 -0.0027 +/- 0.0023 and AUC -0.0031 +/- 0.0028; unlike document_series it does not drift with the period, because the test customers also appear in train",
+      "reason": "dropping it passes neither way: logistic regression +0.0029 +/- 0.0035 F1 (+0.8 SEM, 4/8 folds won) and -0.0016 +/- 0.0013 AUC (-1.3 SEM, 3/8 folds won), trees -0.0027 +/- 0.0018 F1 (-1.5 SEM, 2/8 folds won) and -0.0030 +/- 0.0028 AUC (-1.1 SEM, 2/8 folds won); unlike document_series it does not drift with the period, because the test customers also appear in train",
       "rows_affected": 6469
     },
     {
       "decision": "5 categorical columns",
       "choice": "count / frequency",
-      "reason": "count / frequency beat the baseline encoding for the logistic regression on AUC (+0.0059, 2.7 SEM; the F1 gain of 0.0038) with 38 instead of 62 columns; trees showed no significant difference; target encoding tied with it but needs the target; under min-max (6.1) the baseline loses 0.0058 AUC (2.7 SEM) against it, so the choice does not depend on the scaler",
+      "reason": "count / frequency against the baseline encoding gave the logistic regression +0.0060 +/- 0.0022 AUC (+2.7 SEM, 7/8 folds won) and +0.0035 +/- 0.0021 F1 (+1.7 SEM, 6/8 folds won), with 38 instead of 62 columns; the trees showed no significant difference; target encoding tied with it but needs the target; under min-max (6.1) the baseline gives -0.0059 +/- 0.0022 AUC (-2.6 SEM, 0/8 folds won) against it, so the choice does not depend on the scaler",
       "rows_affected": 6469
     },
     {
       "decision": "non-binary numeric columns",
       "choice": "minmax scaling inside the model pipeline",
-      "reason": "min-max has the best F1 at the default C = 1 and the 0.5 cut-off (ahead of robust and standard by 2.5 and 3.8 SEM, not distinguishable from unscaled), ties on AUC and converges in 165 iterations on average against about 9357 unscaled; notebook 04 (3.2) re-checks it after tuning C and the cut-off",
+      "reason": "min-max has the best F1 at the default C = 1 and the 0.5 cut-off (against it: robust -0.0086 +/- 0.0034 F1 (-2.6 SEM, 2/8 folds won), standard -0.0110 +/- 0.0030 F1 (-3.7 SEM, 2/8 folds won), unscaled -0.0041 +/- 0.0032 F1 (-1.3 SEM, 2/8 folds won)), ties on AUC and converges in 165 iterations on average against 9357 unscaled; notebook 04 (3.2) re-checks it after tuning C and the cut-off",
       "rows_affected": 6469
     }
   ]

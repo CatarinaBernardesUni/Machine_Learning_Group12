@@ -21,7 +21,7 @@
     {
       "decision": "the shared pipeline: all columns, min-max scaling",
       "section": "2.5, 2.5.2 and 2.5.5",
-      "reason": "the network is fitted by gradient steps, so it gets the columns on one scale, as the logistic regression; min-max (the preprocessing log's) gave the highest ROC-AUC of the three scalers on the default network (0.7769 against 0.7550 standard and 0.7569 robust); with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by -0.0060 (SEM 0.0034) and ROC-AUC by -0.0077 (SEM 0.0030): no gain of 2 SEM in F1, so it is left out; the preprocessing leaves no missing value, so there is no imputer"
+      "reason": "the network is fitted by gradient steps, so it gets the columns on one scale, as the logistic regression; min-max (the preprocessing log's) gave the highest ROC-AUC of the three scalers on the default network (0.7770 against 0.7554 standard and 0.7572 robust); with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by -0.0072 (SEM 0.0032) and ROC-AUC by -0.0073 (SEM 0.0029): no gain of 2 SEM in F1, so it is left out; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "activation = logistic, alpha = 0.7951, hidden_layer_sizes = (32, 16), max_iter = 100, solver = lbfgs",
@@ -41,15 +41,15 @@
     {
       "decision": "the tuned network, not the default",
       "section": "2.5.3",
-      "reason": "nested F1 0.7508, ROC-AUC 0.7831; against the default network (F1 0.7283, ROC-AUC 0.7769): F1 +0.0225 (SEM 0.0149), ROC-AUC +0.0063 (SEM 0.0030): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
+      "reason": "nested F1 0.7507, ROC-AUC 0.7831; against the default network (F1 0.7282, ROC-AUC 0.7770): F1 +0.0225 (SEM 0.0151), ROC-AUC +0.0061 (SEM 0.0030): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7508,
+    "F1": 0.7507,
     "AUC": 0.7831,
-    "balanced accuracy": 0.6708,
+    "balanced accuracy": 0.6706,
     "Brier": 0.1898,
-    "nested F1": 0.7508,
+    "nested F1": 0.7507,
     "nested AUC": 0.7831
   }
 }

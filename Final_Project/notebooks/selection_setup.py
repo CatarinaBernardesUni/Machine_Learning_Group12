@@ -72,12 +72,11 @@ def inner_splits(X, y, n_splits=INNER_SPLITS, purge_days=pp.PURGE_DAYS, min_trai
         raise ValueError("not enough rows for an inner time-ordered validation")
     return splits
 
-def _minmax(X):
+def min_max_scaled(X):
     """Median-imputed, min-max scaled copy: the common scale every model-based check reads."""
     pipe = Pipeline([("impute", SimpleImputer(strategy="median")), ("scale", MinMaxScaler())]).set_output(transform="pandas")
     return pipe.fit_transform(X)
 
-min_max_scaled = _minmax # public name: the scale every model-based check reads
 
 def _is_binary(s):
     return set(pd.unique(s.dropna())) <= {0, 1, 0.0, 1.0}
@@ -97,19 +96,20 @@ def check_constant(X, near=NEAR_CONSTANT):
     # themselves against a fixed threshold; we are not estimating a wider population
     # (unlike pp.sem, which uses ddof=1 on a handful of fold scores). With this many
     # rows the two differ by a factor of (n-1)/n, which is negligible anyway.
-    scaled = _minmax(X)
+    scaled = min_max_scaled(X)
     return pd.DataFrame({"n_unique": X.nunique(), "scaled_variance": scaled.var(ddof=0),
                          "constant": X.nunique() <= 1,
                          "near_constant": scaled.var(ddof=0) < near})
 
 
-def check_relevant(X, y, min_strength=0.10, alpha=0.05):
+def check_relevant(X, y, min_strength=0.10):
     """Check 3. Does the column carry an association with the target?
 
-    A measurement is judged by |Spearman rho| >= `min_strength`; a 0/1 column by
-    a chi-square test (p < `alpha`) and Cramer's V. `strength` is |rho| or V, so
-    the two kinds can be ranked together; it is also what decides which copy of
-    a redundant pair survives.
+    `strength` is |Spearman rho| for a measurement and Cramer's V (from a chi-square
+    table) for a 0/1 column; both kinds need `strength >= min_strength`, an effect
+    size, because with thousands of rows almost any p-value is below 0.05. The
+    p-value is reported for information. `strength` is also what decides which
+    copy of a redundant pair survives.
     """
     y = np.asarray(y)
     rows = {}
@@ -121,7 +121,7 @@ def check_relevant(X, y, min_strength=0.10, alpha=0.05):
             table = pd.crosstab(x, y)
             chi2, p, _, _ = chi2_contingency(table, correction=False)
             v = float(np.sqrt(chi2 / table.to_numpy().sum()))
-            rows[col] = {"kind": "0/1", "strength": v, "p_value": p, "relevant": bool(p < alpha)}
+            rows[col] = {"kind": "0/1", "strength": v, "p_value": p, "relevant": bool(v >= min_strength)}
         else:
             rho, p = spearmanr(x, y)
             rows[col] = {"kind": "measurement", "strength": abs(rho), "p_value": p,
@@ -185,6 +185,15 @@ def one_se_pick(scores, order=None):
     return best
 
 
+def pick(scores, order, rule):
+    """Position chosen by `rule`: "one-se" (`one_se_pick`) or "best" (the best mean inner score)."""
+    if rule == "one-se":
+        return one_se_pick(scores, order)
+    if rule == "best":
+        return int(np.argmax(np.asarray(scores, dtype=float).mean(axis=1)))
+    raise ValueError(f"unknown width_rule: {rule!r}")
+
+
 def stage_rfecv(Xs, y, cv, width_rule="one-se"):
     """Wrapper 1: recursive feature elimination, width chosen by RFECV.
 
@@ -208,33 +217,36 @@ def stage_rfecv(Xs, y, cv, width_rule="one-se"):
 
 def stage_sfs(Xs, y, cv, width):
     """Wrapper 2: forward sequential selection to the width RFECV chose (same budget, other path)."""
-    sfs = SequentialFeatureSelector(_logreg(), n_features_to_select=width, direction="forward",
+    if width >= Xs.shape[1]: # RFECV kept every column: forward selection to that width keeps them all
+        return {"support": np.ones(Xs.shape[1], dtype=bool)} # (scikit-learn refuses n_features_to_select == n_features)
+    sfs =SequentialFeatureSelector(_logreg(), n_features_to_select=width, direction="forward",
                                     scoring="roc_auc", cv=cv, n_jobs=N_JOBS).fit(Xs, y)
     return {"support": sfs.get_support()}
 
 
-def stage_l1(Xs, y, cv, grid=tuple(np.logspace(-2, 1, 7))):
-    """Embedded 1: L1-penalised logistic regression; the strongest penalty within one SE of the best."""
+def stage_l1(Xs, y, cv, width_rule="one-se", grid=tuple(np.logspace(-2, 1, 7))):
+    """Embedded 1: L1-penalised logistic regression; the penalty by `width_rule` (one-SE: the strongest
+    within one SE of the best; best: the best mean inner score)."""
     search = GridSearchCV(LogisticRegression(l1_ratio=1, solver="liblinear", max_iter=pp.LOGREG_MAX_ITER,
                                              random_state=pp.RANDOM_STATE),
                           {"C": list(grid)}, scoring="roc_auc", cv=cv, n_jobs=N_JOBS).fit(Xs, y)
     folds = np.column_stack([search.cv_results_[f"split{i}_test_score"] for i in range(len(cv))])
-    pos = one_se_pick(folds, order=np.argsort(search.cv_results_["param_C"].astype(float)))
+    pos = pick(folds, np.argsort(search.cv_results_["param_C"].astype(float)), width_rule)
     C = float(search.cv_results_["param_C"][pos])
     model = LogisticRegression(l1_ratio=1, solver="liblinear", C=C, max_iter=pp.LOGREG_MAX_ITER,
                                random_state=pp.RANDOM_STATE).fit(Xs, y)
     return {"support": np.abs(model.coef_[0]) > 1e-8, "C": C, "grid": list(grid), "fold_scores": folds}
 
 
-def stage_enet(Xs, y, cv, Cs=(0.01, 0.03, 0.1, 0.3, 1.0), l1_ratios=(0.3, 0.7)):
-    """Embedded 2: elastic-net logistic regression; the strongest penalty within one SE of the best."""
+def stage_enet(Xs, y, cv, width_rule="one-se", Cs=(0.01, 0.03, 0.1, 0.3, 1.0), l1_ratios=(0.3, 0.7)):
+    """Embedded 2: elastic-net logistic regression; the penalty by `width_rule`, as in `stage_l1`."""
     search = GridSearchCV(LogisticRegression(solver="saga", max_iter=pp.LOGREG_MAX_ITER, tol=1e-4,
                                              random_state=pp.RANDOM_STATE),
                           {"C": list(Cs), "l1_ratio": list(l1_ratios)}, scoring="roc_auc", cv=cv, n_jobs=N_JOBS).fit(Xs, y)
     folds = np.column_stack([search.cv_results_[f"split{i}_test_score"] for i in range(len(cv))])
     C_all = search.cv_results_["param_C"].astype(float)
     r_all = search.cv_results_["param_l1_ratio"].astype(float)
-    pos = one_se_pick(folds, order=np.lexsort((-r_all, C_all)))
+    pos = pick(folds, np.lexsort((-r_all, C_all)), width_rule)
     model = LogisticRegression(solver="saga", C=C_all[pos], l1_ratio=r_all[pos], max_iter=pp.LOGREG_MAX_ITER,
                                tol=1e-4, random_state=pp.RANDOM_STATE).fit(Xs, y)
     return {"support": np.abs(model.coef_[0]) > 1e-8, "C": float(C_all[pos]), "l1_ratio": float(r_all[pos])}
@@ -255,11 +267,10 @@ class FeatureSelectionStrategy(BaseEstimator, TransformerMixin):
       `details_` widths, penalties and curves of the model-based stages
     """
 
-    def __init__(self, redundancy=0.90, min_relevance=0.10, alpha=0.05, near_constant=NEAR_CONSTANT,
+    def __init__(self, redundancy=0.90, min_relevance=0.10, near_constant=NEAR_CONSTANT,
                  voters=VOTERS, min_net_vote=1, inner_splits=INNER_SPLITS, width_rule="one-se"):
         self.redundancy = redundancy
         self.min_relevance = min_relevance
-        self.alpha = alpha
         self.near_constant = near_constant
         self.voters = voters
         self.min_net_vote = min_net_vote
@@ -273,11 +284,11 @@ class FeatureSelectionStrategy(BaseEstimator, TransformerMixin):
         self.feature_names_in_ = np.asarray(original)
         X = X[sorted(original)]       # canonical order: ties in RFE, SFS and the redundancy walk must not depend on how the columns arrive
         cv = inner_splits(X, y, self.inner_splits)
-        Xs = _minmax(X)
+        Xs = min_max_scaled(X)
 
         # the three filter checks, side by side, each on the whole training matrix
         constant = check_constant(X, self.near_constant)
-        relevant = check_relevant(X, y, self.min_relevance, self.alpha)
+        relevant = check_relevant(X, y, self.min_relevance)
         redundant = check_redundant(X, relevant["strength"], self.redundancy,
                                     candidates=constant.index[~constant["constant"]])
         self.checks_ = constant.join(redundant).join(relevant[["kind", "strength", "p_value", "relevant"]])
@@ -299,9 +310,9 @@ class FeatureSelectionStrategy(BaseEstimator, TransformerMixin):
                 elif name == "sfs":
                     out = stage_sfs(Xm, y, cv, details["rfecv"]["width"])
                 elif name == "l1":
-                    out = stage_l1(Xm, y, cv)
+                    out = stage_l1(Xm, y, cv, self.width_rule)
                 elif name == "enet":
-                    out = stage_enet(Xm, y, cv)
+                    out = stage_enet(Xm, y, cv, self.width_rule)
                 else:
                     raise ValueError(f"unknown voter: {name!r}")
                 details[name] = out
@@ -328,10 +339,6 @@ class FeatureSelectionStrategy(BaseEstimator, TransformerMixin):
     def transform(self, X):
         X = pd.DataFrame(X)
         return X.loc[:, self.support_]
-
-    def decisions(self):
-        """Every column with its checks, its votes and whether it was kept."""
-        return self.checks_.join(self.votes_).assign(net_vote=self.net_vote_, kept=self.support_)
 
     def arm_support(self, arm):
         """Mask of a SUB-strategy, read from the same fit (nothing is refitted).
@@ -392,16 +399,14 @@ def score_arms(fitted, arms, X_tr, y_tr, X_va, y_va, scaler="minmax"):
 
     Returns {arm: {"LogReg": (F1, AUC), "HistGB": (F1, AUC), "n_features": k}}.
     """
-    from sklearn.metrics import f1_score, roc_auc_score
     out = {}
     for arm in arms:
         mask = fitted.arm_support(arm)
         cols = list(X_tr.columns[mask])
         row = {"n_features": len(cols)}
         for name, model in (("LogReg", pp.make_logreg(scaler)), ("HistGB", pp.make_hgb())):
-            model.fit(X_tr[cols], y_tr)
-            p = model.predict_proba(X_va[cols])[:, 1]
-            row[name] = (f1_score(y_va, p >= 0.5), roc_auc_score(y_va, p))
+            s = pp.score_fit(model, X_tr[cols], y_tr, X_va[cols], y_va)
+            row[name] = (s["F1"], s["AUC"])
         out[arm] = row
     return out
 
@@ -473,16 +478,14 @@ def run_selection(fold_data, arms, make_strategy=FeatureSelectionStrategy, scale
 
 def run_column_arms(fold_data, arms, scaler="minmax"):
     """Score arms that are plain rules `(X_train, y_train) -> list of columns` (no strategy fit needed)."""
-    from sklearn.metrics import f1_score, roc_auc_score
     results = _new_results(arms)
     for d in fold_data:
         for arm, rule in arms.items():
             cols = list(rule(d["X_tr"], d["y_tr"]))
             for name, model in (("LogReg", pp.make_logreg(scaler)), ("HistGB", pp.make_hgb())):
-                model.fit(d["X_tr"][cols], d["y_tr"])
-                p = model.predict_proba(d["X_va"][cols])[:, 1]
-                results[arm]["F1"][name].append(f1_score(d["y_va"], p >= 0.5))
-                results[arm]["AUC"][name].append(roc_auc_score(d["y_va"], p))
+                s = pp.score_fit(model, d["X_tr"][cols], d["y_tr"], d["X_va"][cols], d["y_va"])
+                results[arm]["F1"][name].append(s["F1"])
+                results[arm]["AUC"][name].append(s["AUC"])
             results[arm]["widths"].append(len(cols))
     return _finish(results)
 

@@ -19,7 +19,7 @@
     {
       "decision": "the shared pipeline: all columns, no scaling",
       "section": "2.4.1 and 2.4.5",
-      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by -0.0039 (SEM 0.0068) and ROC-AUC by +0.0031 (SEM 0.0046): no gain of 2 SEM in F1, so it is left out; a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0014 (SEM 0.0016) and ROC-AUC by +0.0006 (SEM 0.0036): no gain of 2 SEM in F1, so it is left out; a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "family: HistGradientBoostingClassifier",
@@ -44,15 +44,15 @@
     {
       "decision": "the tuned model, not a default",
       "section": "2.4.3",
-      "reason": "nested F1 0.7423, ROC-AUC 0.7795; against the AdaBoost default (F1 0.7135, ROC-AUC 0.7602): F1 +0.0289 (SEM 0.0130), ROC-AUC +0.0192 (SEM 0.0044); against the Gradient Boosting default (F1 0.7076, ROC-AUC 0.7463): F1 +0.0347 (SEM 0.0175), ROC-AUC +0.0332 (SEM 0.0110); against the Histogram Gradient Boosting default (F1 0.7063, ROC-AUC 0.7523): F1 +0.0360 (SEM 0.0179), ROC-AUC +0.0271 (SEM 0.0096): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
+      "reason": "nested F1 0.7421, ROC-AUC 0.7794; against the AdaBoost default (F1 0.7138, ROC-AUC 0.7603): F1 +0.0283 (SEM 0.0128), ROC-AUC +0.0190 (SEM 0.0044); against the Gradient Boosting default (F1 0.7076, ROC-AUC 0.7462): F1 +0.0345 (SEM 0.0177), ROC-AUC +0.0331 (SEM 0.0112); against the Histogram Gradient Boosting default (F1 0.7061, ROC-AUC 0.7518): F1 +0.0360 (SEM 0.0182), ROC-AUC +0.0276 (SEM 0.0098): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7423,
-    "AUC": 0.7795,
-    "balanced accuracy": 0.6184,
-    "Brier": 0.1916,
-    "nested F1": 0.7423,
-    "nested AUC": 0.7795
+    "F1": 0.7421,
+    "AUC": 0.7794,
+    "balanced accuracy": 0.618,
+    "Brier": 0.1917,
+    "nested F1": 0.7421,
+    "nested AUC": 0.7794
   }
 }

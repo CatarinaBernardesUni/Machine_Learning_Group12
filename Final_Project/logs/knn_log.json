@@ -15,7 +15,7 @@
     {
       "decision": "all columns, no feature selection",
       "section": "2.2.5",
-      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0150 (SEM 0.0126) and ROC-AUC by -0.0122 (SEM 0.0075) against all the columns: no gain of 2 SEM in F1, so it is left out"
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0222 (SEM 0.0199) and ROC-AUC by -0.0063 (SEM 0.0032) against all the columns: no gain of 2 SEM in F1, so it is left out"
     },
     {
       "decision": "n_neighbors = 61, p = 1, weights = distance",
@@ -35,15 +35,15 @@
     {
       "decision": "the tuned KNN, not the default",
       "section": "2.2.3",
-      "reason": "nested F1 0.7436, ROC-AUC 0.7628; against the default KNN (F1 0.7084, ROC-AUC 0.7189): F1 +0.0352 (SEM 0.0034), ROC-AUC +0.0439 (SEM 0.0123): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
+      "reason": "nested F1 0.7436, ROC-AUC 0.7631; against the default KNN (F1 0.7088, ROC-AUC 0.7193): F1 +0.0348 (SEM 0.0033), ROC-AUC +0.0438 (SEM 0.0121): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
     "F1": 0.7436,
-    "AUC": 0.7628,
-    "balanced accuracy": 0.6371,
-    "Brier": 0.1994,
+    "AUC": 0.7631,
+    "balanced accuracy": 0.6369,
+    "Brier": 0.1993,
     "nested F1": 0.7436,
-    "nested AUC": 0.7628
+    "nested AUC": 0.7631
   }
 }

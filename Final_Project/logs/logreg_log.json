@@ -29,7 +29,7 @@
     {
       "decision": "threshold 0.5",
       "section": "2.1.4",
-      "reason": "the threshold chosen on the inner folds (thresholds 0.20 to 0.80) did not pass the rule of 2.1.3 against 0.5 (F1 0.7443 against 0.7491), so 0.5 is kept; no outer validation block was read. The best-F1 threshold of the out-of-time sweep (0.47) is a diagnostic only: chosen and scored on the same blocks, F1 +0.0045 against 0.5"
+      "reason": "the threshold chosen on the inner folds (thresholds 0.20 to 0.80) did not pass the rule of 2.1.3 against 0.5 (F1 0.7438 against 0.7490), so 0.5 is kept; no outer validation block was read. The best-F1 threshold of the out-of-time sweep (0.47) is a diagnostic only: chosen and scored on the same blocks, F1 +0.0047 against 0.5"
     },
     {
       "decision": "calibration: none",
@@ -38,10 +38,10 @@
     }
   ],
   "scores": {
-    "F1": 0.7491,
-    "AUC": 0.7871,
-    "balanced accuracy": 0.7175,
-    "nested F1": 0.7442,
-    "nested AUC": 0.7846
+    "F1": 0.749,
+    "AUC": 0.7869,
+    "balanced accuracy": 0.7173,
+    "nested F1": 0.7439,
+    "nested AUC": 0.7844
   }
 }

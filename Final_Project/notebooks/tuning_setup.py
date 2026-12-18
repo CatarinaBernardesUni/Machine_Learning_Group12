@@ -550,6 +550,20 @@ def inner_calibration(X, y, model, methods=CALIBRATION_CHOICES, thresholds=THRES
     return choose_calibration(np.asarray(y)[rows_in], p_in, blocks, methods, thresholds)
 
 
+def fixed_choice(X, y, model, methods=CALIBRATION_CHOICES, thresholds=THRESHOLD_GRID, n_jobs=None):
+    """Steps 2 and 3 of `inner_choice` for ONE fixed model (no search): the calibration, then the threshold on the
+    forward-calibrated inner probabilities. No outer block is read. Returns the calibration, the threshold, the inner
+    F1 at that threshold and the inner F1 of every calibration."""
+    cv = ss.inner_splits(X, y)
+    rows_in, p_in = inner_probabilities(model, X, y, cv, n_jobs=n_jobs)
+    y_in = np.asarray(y)[rows_in]
+    blocks = np.repeat(np.arange(len(cv)), [len(va) for _, va in cv])
+    method, by_method = choose_calibration(y_in, p_in, blocks, methods, thresholds)
+    p_forward = forward_calibrated(method, y_in, p_in, blocks)
+    threshold = best_threshold(y_in, p_forward, thresholds)
+    return {"calibration": method, "threshold": threshold, "inner F1": f1_score(y_in, p_forward >= threshold),
+            "inner F1 by calibration": by_method}
+
 def paired_gap(table, reference, column="F1"):
     """Mean paired difference (table - reference) of one score over the outer folds, its SEM and the folds won."""
     d = (table[column] - reference[column]).to_numpy()

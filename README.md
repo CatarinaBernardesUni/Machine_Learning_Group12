@@ -62,8 +62,7 @@ We use **time-ordered cross-validation with a 90-day purge** instead of random K
 How it works (02 - 1.2):
 - **8 expanding-window folds** (`TimeSeriesSplit`) on the 6 469 informative rows sorted by date. Each validation block is the next ~718 purchases (about one year).
 - **Purge:** a training row whose 90-day label window reaches the validation block is removed from training.
-- Every fitted value (cleaning parameters, encodings, scalers, selectors) is learned on the training rows of the fold only.
-- **Paired comparisons:** all options are scored on the same blocks, and we report the mean fold-by-fold difference ± its SEM. An option replaces the reference only if it gains >= 2 paired SEM on F1 or ROC-AUC and loses >= 2 SEM nowhere. Ties keep the simpler option.
+- **Paired comparisons:** all options are scored on the same blocks, and we report the mean fold-by-fold difference +/- its SEM. An option replaces the reference only if it gains >= 2 paired SEM on F1 or ROC-AUC and loses >= 2 SEM nowhere. Ties keep the simpler option.
 - **Nested CV for tuning** (04): hyperparameters and threshold (from 2.2 on, also the calibration) are chosen on inner purged time-ordered folds inside each outer training set. The outer block is scored once. From 2.2 on, the logged model comes from the same search run once on all the training rows (section III).
 - **Deployment** (06) refits on all labelled rows; the purge only matters for validation.
 
@@ -138,11 +137,11 @@ Everything is implemented in `project_setup.py`, and `pp.preprocess` applies it 
 
 The result is a **rule, not a list of columns** (`FeatureSelectionStrategy`), refitted on the training rows of every fit:
 1. **Constant check:** drops nothing on this data (2.1).
-2. **Redundancy:** |Spearman| >= 0.98, the less relevant copy is dropped (`Total Liquido`, `Total a Pagar`). Stricter thresholds of 0.95, 0.90 and 0.80 lose 3.2–3.7 SEM of F1 (2.2, 2.4).
-3. **Five voters:** relevance (|ρ| >= 0.10, or $\chi^2$ p < 0.05 for 0/1 columns), RFECV, forward SFS, L1 and elastic net, with widths and penalties chosen on inner purged folds. A column is kept with a net vote >= 1 (2.3–5).
-4. **Width rule:** best inner score. The one-SE rule collapsed to 2–6 columns in the small folds and lost 2.5 SEM of ROC-AUC (5.1–5.2).
+2. **Redundancy:** |Spearman| >= 0.98, the less relevant copy is dropped (`Total Liquido`, `Total a Pagar`). Stricter thresholds of 0.95, 0.90 and 0.80 lose 2.9–3.7 SEM of F1 (2.2, 2.4).
+3. **Five voters:** relevance (|ρ| >= 0.10 for measurements, Cramér's V >= 0.10 for 0/1 columns), RFECV, forward SFS, L1 and elastic net, with widths and penalties chosen on inner purged folds. A column is kept with a net vote >= 1 (2.3–5).
+4. **Width rule:** best inner score, for the RFECV width and the L1 and elastic-net penalties. The one-SE rule collapsed to 2–6 columns in the small folds and lost 2.5 SEM of ROC-AUC (5.1–5.2).
 
-**Results:** the vote keeps ~23 of the 38 columns and ties with all columns at best (logistic regression −0.0055 ROC-AUC, 1.96 SEM; trees within noise). `random_noise` is never relevant (1.3). Tested again in 04 with each final model (the logistic regression at 0.5, the others with the threshold chosen on the inner folds), selection gains 2 SEM of F1 for none:
+**Results:** the vote keeps ~25 of the 38 columns and ties with all columns at best (logistic regression −0.0062 ROC-AUC, 1.8 SEM; trees within noise). `random_noise` is never relevant (1.3). Tested again in 04 with each final model (the logistic regression at 0.5, the others with the threshold chosen on the inner folds), selection gains 2 SEM of F1 for none:
 
 | Model | ΔF1 (SEM) | ΔROC-AUC (SEM) | Section |
 |---|---|---|---|

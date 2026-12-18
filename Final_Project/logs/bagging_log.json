@@ -24,7 +24,7 @@
     {
       "decision": "the shared pipeline: all columns, no scaling",
       "section": "2.3, 2.3.5 and 2.3.6",
-      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0039 (SEM 0.0021) and ROC-AUC by -0.0023 (SEM 0.0019): no gain of 2 SEM in F1, so it is left out (2.3.6 tests more selections on the candidate of 2.3.2, as a diagnostic); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0049 (SEM 0.0021) and ROC-AUC by +0.0003 (SEM 0.0015): no gain of 2 SEM in F1, so it is left out (2.3.6 tests more selections on the candidate of 2.3.2, as a diagnostic); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "bootstrap = True, bootstrap_features = False, ccp_alpha = 0.0005, class_weight = None, criterion = entropy, max_depth = 6, max_leaf_nodes = 16, min_impurity_decrease = 0.0005, min_samples_leaf = 75, max_features = 0.6072, max_samples = 0.5558, n_estimators = 100",
@@ -44,15 +44,15 @@
     {
       "decision": "the tuned bagging, not the default",
       "section": "2.3.3",
-      "reason": "nested F1 0.7381, ROC-AUC 0.7793; against the default bagging (F1 0.6768, ROC-AUC 0.6753): F1 +0.0613 (SEM 0.0131), ROC-AUC +0.1040 (SEM 0.0139): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
+      "reason": "nested F1 0.7379, ROC-AUC 0.7791; against the default bagging (F1 0.6767, ROC-AUC 0.6747): F1 +0.0613 (SEM 0.0133), ROC-AUC +0.1044 (SEM 0.0141): it passes the rule of 2.1.3 (a gain of 2 SEM in F1 or ROC-AUC, no loss of 2 SEM), so the tuned model is logged"
     }
   ],
   "scores": {
-    "F1": 0.7381,
-    "AUC": 0.7793,
-    "balanced accuracy": 0.6389,
-    "Brier": 0.1913,
-    "nested F1": 0.7381,
-    "nested AUC": 0.7793
+    "F1": 0.7379,
+    "AUC": 0.7791,
+    "balanced accuracy": 0.6385,
+    "Brier": 0.1914,
+    "nested F1": 0.7379,
+    "nested AUC": 0.7791
   }
 }
