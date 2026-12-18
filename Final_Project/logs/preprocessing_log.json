@@ -28,7 +28,7 @@
     },
     {
       "decision": "lookups of a validation/test row",
-      "choice": "every earlier purchase of the customer, including earlier rows of the same block",
+      "choice": "earlier purchases of customers, including earlier rows of the same block",
       "reason": "the date, amount and category of a purchase that has already happened are known and carry no target; against a cleaning that reads only the rows before the block, 192 validation rows of the 8 blocks change: 4 gaps that were left blank or measured to an older purchase, 127 blank spend_365d values rebuilt without the earlier purchases of the block, and 52 rows whose blank or unseen category took an older value; the values now match the cleaning of the same rows as training rows, no training row changes, and no missing value is left, so no model pipeline needs an imputer",
       "rows_affected": 192
     },
