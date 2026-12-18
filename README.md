@@ -20,11 +20,27 @@ Machine_Learning_Group12/
 │   │   └── tuning_setup.py                                 # Selection procedure and fold scoring helpers for tuning (notebook 04)
 │   ├── logs/                                               # JSON logs of preprocessing, selection and model results
 │   └── *.pdf                                               # Project assignment
-├── submissions/                                            # Copies of the CSVs submitted to Kaggle (see purpose.md)
+├── submissions/                                            # CSVs submitted to Kaggle, written by notebook 06, and versions_record.csv
 └── environment.yml                                         # Conda environment
 ```
 
 Section references below read `01 - 1.9` = notebook 01, section 1.9.
+
+## Environment and how to run
+
+The results were produced with Python 3.13.5 and the exact package versions pinned in `environment.yml` (scikit-learn 1.9.0, pandas 3.0.3, numpy 2.4.6, ...). Create the environment and register it as a Jupyter kernel:
+
+```
+conda env create -f environment.yml
+conda activate machine_learning_group12
+python -m ipykernel install --user --name machine_learning_group12
+```
+
+Then:
+- open the notebooks from `Final_Project/notebooks/` (data, logs and submissions are read and written through paths relative to that folder);
+- select the `machine_learning_group12` kernel in every notebook. The notebooks were saved with the generic `python3` kernel, which on many machines is the base Anaconda interpreter, and other package versions give different numbers;
+- run them in order, 01 -> 06: each notebook reads the logs written by the previous ones (see the table in section I);
+- notebook 04 saves its search results in `Final_Project/notebooks/tuning_cache/`. A second run reads them instead of searching again; delete the folder to recompute everything.
 
 ---
 
@@ -94,6 +110,8 @@ The columns describe the current purchase (amounts, cost, discounts, number of l
 
 Everything is implemented in `project_setup.py`, and `pp.preprocess` applies it in this order: clean -> engineered features -> outlier treatment -> encoding. Scaling is a step of each model pipeline. The final matrix has **38 columns and no missing value**, so no model needs an imputer.
 
+"01 fix table" below is the last cell of notebook 01, *List of things to fix in the next section*.
+
 | # | Issue | Treatment | Explored / tested in | Defined in |
 |---|---|---|---|---|
 | 1 | 65 rows with no feature | Dropped before modelling; an empty test row would get the training majority class (`test.csv` has none) | 01 - 1.4, 1.4.2 | 01 fix table; 06 - 1.2 |
@@ -109,12 +127,12 @@ Everything is implemented in `project_setup.py`, and `pp.preprocess` applies it 
 | 11 | `Custo == 0` | `median(Custo / Total Liquido) x Total Liquido`, plus the flag `custo_unknown` | 01 - 1.6.3.2, 1.9; 02 - 2.3 (6 variants) | 02 - 2.3 |
 | 12 | Blank `payment_type`, `salesperson`, `transport_method` | The customer's last known value, otherwise the training mode | 01 - 1.9; 02 - 2.4 (3 variants) | 02 - 2.4 |
 | 13 | Blank `warehouse` | Training mode (the column is later dropped by the encoder) | 01 - 1.9 | 01 fix table |
-| 14 | `commercial_zone` level never seen in training (209 test rows) | The customer's last known seen level; otherwise left unseen (frequency 0) | 02 - 2.1 | 02 - 2.1; 06 - 1.2 |
+| 14 | `commercial_zone` level never seen in training (209 test rows) | The customer's last known seen level (199 of the 209 rows); otherwise left unseen (frequency 0, 10 rows) | 02 - 2.1 | 02 - 2.1; 06 - 1.2 |
 | 15 | `clientes.csv` fields | Keep `customer_since_year` and `commercial_region` (fewer than 10 training customers, blank or absent -> `"Other"`); drop the rest | 01 - 1.8.2; 02 - 4.2 | 01 - 1.8.2; 02 - 4.2 |
 | 16 | Engineered features | Keep the 3 short-history flags and `custo_unknown`; drop `years_as_customer` and `has_desc_global` | 01 - 1.12; 02 - 4.1 | 02 - 4.1 |
 | 17 | Skew and outliers | `log1p` on 15 monetary and 4 time columns (negatives clipped to 0 first); counts and the zero-heavy `Total Portes`, `Total Desc_ Global` untouched; no row dropped | 01 - 1.5.1; 02 - 3.1–3.6 (7 treatments) | 02 - 3.4–3.6 |
-| 18 | Categorical encoding | Count / frequency for `payment_type`, `salesperson`, `transport_method`, `commercial_zone`, `commercial_region` (unseen level -> 0); `warehouse` and `document_series` dropped | 01 - 1.5.2, 1.11.3–1.11.4; 02 - 5.1–5.2, 6.1 (6 encoders) | 02 - 5.2, 6.1 |
-| 19 | Scaling | Min-max on the non-binary columns, inside the model pipeline; none for tree models | 02 - 6 (4 scalers); 04 - 2.5.2 | 02 - 6; 04 - 1.3 |
+| 18 | Categorical encoding | Frequency encoding (the `count / frequency` encoder: each level becomes its share of the training rows, unseen level -> 0) for `payment_type`, `salesperson`, `transport_method`, `commercial_zone`, `commercial_region`; it replaced the baseline one-hot encoding (62 -> 38 columns); `warehouse` and `document_series` dropped | 01 - 1.5.2, 1.11.3–1.11.4; 02 - 5.1–5.2, 6.1 (6 encoders) | 02 - 5.2, 6.1 |
+| 19 | Scaling | Min-max on the non-binary columns, inside the model pipeline; none for tree models | 02 - 6 (min-max, robust, standard, none); 04 - 2.5.2 | 02 - 6; `pp.scale_step` and the `ts.make_*` pipelines (04 - 2.2.1, 2.5) |
 | 20 | Leakage | Every fitted value (cost ratio, modes, kept levels and regions, encodings, scalers) is learned on the training rows of each fold; lookups only go back in time and only read training rows | 02 - 1.2, 2.1 | 02 - 1.2, 2.1 |
 
 ---
