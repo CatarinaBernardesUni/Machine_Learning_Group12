@@ -27,10 +27,10 @@
       "rows_affected": 6469
     },
     {
-      "decision": "gap to the previous purchase of a validation/test row",
-      "choice": "measured to the customer's previous purchase date, including an earlier row of the same block",
-      "reason": "a validation/test row was never a source for the cleaning, so when a customer's previous purchase was in the same block the gap was left blank (2 rows, which each model then filled with its own median imputer) or measured to an older purchase (2 rows: 255 instead of 3 days, 425 instead of 63); a purchase date is known once the purchase has happened and carries no target; the values now match the cleaning of the same rows as training rows, no training or test row changes, and no missing value is left, so no model pipeline needs an imputer",
-      "rows_affected": 4
+      "decision": "lookups of a validation/test row",
+      "choice": "every earlier purchase of the customer, including earlier rows of the same block",
+      "reason": "the date, amount and category of a purchase that has already happened are known and carry no target; when a validation/test row read the training rows only, a customer's earlier purchases in the same block were skipped: the gap was left blank or measured to an older purchase (4 rows: 255 instead of 3 days, 425 instead of 63), a blank spend_365d was rebuilt from the training-period purchases only (29 test rows, median 3,394 instead of 6,515) and a blank category took an older value; the values now match the cleaning of the same rows as training rows, no training row changes, and no missing value is left, so no model pipeline needs an imputer",
+      "rows_affected": 188
     },
     {
       "decision": "Custo",
