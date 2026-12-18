@@ -141,17 +141,17 @@ The result is a **rule, not a list of columns** (`FeatureSelectionStrategy`), re
 3. **Five voters:** relevance (|ρ| >= 0.10 for measurements, Cramér's V >= 0.10 for 0/1 columns), RFECV, forward SFS, L1 and elastic net, with widths and penalties chosen on inner purged folds. A column is kept with a net vote >= 1 (2.3–5).
 4. **Width rule:** best inner score, for the RFECV width and the L1 and elastic-net penalties. The one-SE rule collapsed to 2–6 columns in the small folds and lost 2.5 SEM of ROC-AUC (5.1–5.2).
 
-**Results:** the vote keeps ~25 of the 38 columns and ties with all columns at best (logistic regression −0.0062 ROC-AUC, 1.8 SEM; trees within noise). `random_noise` is never relevant (1.3). Tested again in 04 with each final model (the logistic regression at 0.5, the others with the threshold chosen on the inner folds), selection gains 2 SEM of F1 for none:
+**Results:** the vote keeps ~25 of the 38 columns and ties with all columns at best (logistic regression −0.0062 ROC-AUC, 1.8 SEM; trees within noise). `random_noise` is never relevant (1.3). Tested again in 04 with each final model (the logistic regression at 0.5, the others with the threshold chosen on the inner folds), selection gains 2 SEM of F1 only for the bagging:
 
 | Model | ΔF1 (SEM) | ΔROC-AUC (SEM) | Section |
 |---|---|---|---|
-| Logistic regression | −0.0052 (0.0047) | −0.0055 (0.0028) | 04 - 2.1.1 |
-| KNN | +0.0150 (0.0126) | −0.0122 (0.0075) | 04 - 2.2.5 |
-| Bagging | +0.0039 (0.0021) | −0.0023 (0.0019) | 04 - 2.3.5 |
-| Boosting (HistGB) | −0.0043 (0.0044) | +0.0042 (0.0049) | 04 - 2.4.5 |
-| MLP | −0.0060 (0.0034) | −0.0077 (0.0030) | 04 - 2.5.5 |
+| Logistic regression | −0.0026 (0.0019) | −0.0062 (0.0035) | 03 - 5.2, cited in 04 - 2.1.1 |
+| KNN | +0.0222 (0.0199) | −0.0063 (0.0032) | 04 - 2.2.5 |
+| **Bagging** | **+0.0049 (0.0021)** | +0.0003 (0.0015) | 04 - 2.3.5 |
+| Boosting (HistGB) | +0.0014 (0.0016) | +0.0006 (0.0036) | 04 - 2.4.5 |
+| MLP | −0.0072 (0.0032) | −0.0073 (0.0029) | 04 - 2.5.5 |
 
-For the bagging, a selection by the trees' own importance does not pass either: +0.0088 F1 in the nested check, 1.4 SEM (04 - 2.3.6). **Every final model uses all 38 columns.**
+**The bagging fits the notebook 03 selection inside its pipeline** (2.3 SEM of F1, better in 6 of 8 folds, ROC-AUC unchanged); its threshold is chosen again with the selection inside every fit (0.43). The evidence is thin: the bagging settings were searched on all the columns, so the check is not nested, and on the candidate of 2.3.6 the same vote stays at 1.7 SEM. A selection by the trees' own importance does not pass: +0.0092 F1 in the nested check, 1.5 SEM (04 - 2.3.6). **Every other final model uses all 38 columns.**
 
 ### Optimization efforts (notebook 04)
 
@@ -166,7 +166,7 @@ Each search space covers the settings of its model's one-at-a-time analysis (2.2
 |---|---|---|
 | Logistic regression (2.1) | Grid: L1 / L2 / elastic net x C = 0.1–10, threshold 0.30–0.70 | No gain over the default (nested F1 0.7484 vs 0.7491). It was tuned before the procedure above, with a simpler rule (F1 at 0.5, no calibration step); through that procedure the same grid gives nested F1 0.7477, still no gain. Kept: L2, C = 1, threshold 0.5 |
 | KNN (2.2) | Grid of 54: `n_neighbors` 1–61 (9 values), uniform or distance weights, `p` = 1, 2, 3 | 61 neighbours, Manhattan distance, distance weights, threshold 0.39 |
-| Bagging (2.3) | 250 random draws over 12 settings of the bagging and its trees (2.3.3) | 100 trees of depth ≤ 6 with ≤ 16 leaves of ≥ 75 rows, entropy, light pruning, 56% of the rows and 61% of the columns per tree, threshold 0.42 |
+| Bagging (2.3) | 250 random draws over 12 settings of the bagging and its trees (2.3.3) | 100 trees of depth ≤ 6 with ≤ 16 leaves of ≥ 75 rows, entropy, light pruning, 56% of the rows and 61% of the columns per tree, the notebook 03 selection, threshold 0.43 |
 | Boosting (2.4) | One combined search: 20 random draws from each family's space (AdaBoost, Gradient Boosting, HistGB), 60 combinations, so the family is chosen on the inner folds like any other setting | HistGB: 30 iterations, learning rate 0.1, ≤ 7 leaves, L2 penalty 10, 63 bins, threshold 0.44 |
 | MLP (2.5) | 150 random draws (L-BFGS or Adam, then penalty, layers, activation, iterations and Adam's own settings) | L-BFGS, logistic activation, `alpha` = 0.80, layers of 32 and 16 units, at most 100 iterations, threshold 0.44. No overfitting (2.5.6) |
 
@@ -187,14 +187,14 @@ Each search space covers the settings of its model's one-at-a-time analysis (2.2
 
 ### Comparison of candidate models
 
-Scores from `logs/*_log.json`. For KNN, bagging, boosting and the MLP every score is the nested estimate of their search. For the logistic regression they are the scores of the fixed default model on the 8 blocks (its Brier score is from 04 - 2.1.4); the nested estimate of its grid search is F1 0.7484 and ROC-AUC 0.7811.
+Scores from `logs/*_log.json`. For KNN, bagging, boosting and the MLP every score is the nested estimate of their search; for the bagging it is the estimate on all the columns, since its logged pipeline adds the selection after the search (its log's F1 0.7527 comes from a non-nested check and is only read against the same check without selection, 0.7478). For the logistic regression they are the scores of the fixed default model on the 8 blocks (its Brier score is from 04 - 2.1.4); the nested estimate of its grid search is F1 0.7484 and ROC-AUC 0.7811.
 
 | Model | Threshold | F1 | ROC-AUC | Balanced acc. | Brier |
 |---|---|---|---|---|---|
 | Always positive | – | 0.7208 | 0.5000 | 0.5000 | – |
 | Logistic regression | 0.50 | **0.7491** | **0.7871** | **0.7175** | **0.1875** |
 | KNN | 0.39 | 0.7442 | 0.7635 | 0.6439 | 0.1986 |
-| Bagging | 0.42 | 0.7380 | 0.7793 | 0.6385 | 0.1911 |
+| Bagging | 0.43 | 0.7379 | 0.7791 | 0.6385 | 0.1914 |
 | Boosting (HistGB) | 0.44 | 0.7396 | 0.7770 | 0.6246 | 0.1947 |
 | MLP | 0.44 | 0.7466 | 0.7845 | 0.6701 | 0.1892 |
 

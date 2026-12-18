@@ -15,16 +15,30 @@
       "n_jobs": -1,
       "random_state": 2026
     },
-    "feature_selection": null,
+    "feature_selection": {
+      "inner_splits": 4,
+      "min_net_vote": 1,
+      "min_relevance": 0.1,
+      "near_constant": 0.005,
+      "redundancy": 0.98,
+      "voters": [
+        "relevance",
+        "rfecv",
+        "sfs",
+        "l1",
+        "enet"
+      ],
+      "width_rule": "best"
+    },
     "scaler": "none",
-    "threshold": 0.42,
+    "threshold": 0.43,
     "calibration": "none"
   },
   "decisions": [
     {
-      "decision": "the shared pipeline: all columns, no scaling",
+      "decision": "the shared pipeline: the selection of notebook 03, no scaling",
       "section": "2.3, 2.3.5 and 2.3.6",
-      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0049 (SEM 0.0021) and ROC-AUC by +0.0003 (SEM 0.0015): no gain of 2 SEM in F1, so it is left out (2.3.6 tests more selections on the candidate of 2.3.2, as a diagnostic); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0049 (SEM 0.0021, 2.3 SEM, better in 6/8 folds) and ROC-AUC by +0.0003 (SEM 0.0015): a gain of 2 SEM in F1 and no loss of 2 SEM in ROC-AUC, so the selection is fitted inside the pipeline; the settings were searched on all the columns and this check fixes them, so the gain is not a nested estimate; a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "bootstrap = True, bootstrap_features = False, ccp_alpha = 0.0005, class_weight = None, criterion = entropy, max_depth = 6, max_leaf_nodes = 16, min_impurity_decrease = 0.0005, min_samples_leaf = 75, max_features = 0.6072, max_samples = 0.5558, n_estimators = 100",
@@ -32,14 +46,14 @@
       "reason": "the best of the 250 combinations by best_f1 in the final search on all the training rows (4 inner folds, inner score 0.7599)"
     },
     {
-      "decision": "threshold 0.42",
-      "section": "2.3.3",
-      "reason": "the cut-off of ts.THRESHOLD_GRID (0.20 to 0.80) with the highest F1 on the inner out-of-fold probabilities of the winner in the final search (inner F1 0.7507); 0.5 got no preference and no outer validation block was read"
+      "decision": "threshold 0.43",
+      "section": "2.3.3 and 2.3.5",
+      "reason": "the cut-off of ts.THRESHOLD_GRID (0.20 to 0.80) with the highest F1 on the inner out-of-fold probabilities of the final settings with the selection inside the pipeline, on all the training rows (inner F1 0.7512; the search of 2.3.3 chose 0.42 on all the columns); 0.5 got no preference and no outer validation block was read"
     },
     {
       "decision": "calibration: none",
-      "section": "2.3.3",
-      "reason": "chosen on the inner folds of the final search by the inner F1, each inner block calibrated on the earlier ones (none 0.7507, sigmoid 0.7430, isotonic 0.7430); a tie keeps none"
+      "section": "2.3.3 and 2.3.5",
+      "reason": "chosen on the same inner folds by the inner F1, each inner block calibrated on the earlier ones (none 0.7512, sigmoid 0.7433, isotonic 0.7420); a tie keeps none"
     },
     {
       "decision": "the tuned bagging, not the default",
@@ -48,11 +62,12 @@
     }
   ],
   "scores": {
-    "F1": 0.7379,
-    "AUC": 0.7791,
-    "balanced accuracy": 0.6385,
-    "Brier": 0.1914,
-    "nested F1": 0.7379,
-    "nested AUC": 0.7791
+    "F1": 0.7527,
+    "AUC": 0.7801,
+    "balanced accuracy": 0.6497,
+    "F1 (all columns, same check)": 0.7478,
+    "AUC (all columns, same check)": 0.7798,
+    "nested F1 (all columns)": 0.7379,
+    "nested AUC (all columns)": 0.7791
   }
 }

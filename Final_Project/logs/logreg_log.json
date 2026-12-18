@@ -14,7 +14,7 @@
     {
       "decision": "keep all columns, no feature selection",
       "section": "2.1.1",
-      "reason": "the full selection of notebook 03 lost 2.5 SEM of ROC-AUC with this model; the redundancy filter changed nothing"
+      "reason": "with this model the full selection of notebook 03 at best ties with all the columns and its ROC-AUC loss is close to 2 SEM (notebook 03, 5.2 and selection_log.json); the redundancy filter changed nothing"
     },
     {
       "decision": "L2 penalty with C = 1",
