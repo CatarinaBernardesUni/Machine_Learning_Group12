@@ -38,7 +38,7 @@
     {
       "decision": "the shared pipeline: the selection of notebook 03, no scaling",
       "section": "2.3, 2.3.5 and 2.3.6",
-      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0049 (SEM 0.0021, 2.3 SEM, better in 6/8 folds) and ROC-AUC by +0.0003 (SEM 0.0015): a gain of 2 SEM in F1 and no loss of 2 SEM in ROC-AUC, so the selection is fitted inside the pipeline; the settings were searched on all the columns and this check fixes them, so the gain is not a nested estimate; a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
+      "reason": "with the final settings (threshold chosen on the inner folds) the selection of notebook 03 changes F1 by +0.0049 (SEM 0.0021, 2.3 SEM, better in 6/8 folds) and ROC-AUC by +0.0003 (SEM 0.0015): a gain of 2 SEM in F1 and no loss of 2 SEM in ROC-AUC, so the selection is fitted inside the pipeline; the settings were searched on all the columns and this check fixes them, so this gain is not a nested estimate (the nested estimate of the whole procedure, selection included, is F1 0.7443, ROC-AUC 0.7821); a tree compares values inside one column, so scaling changes nothing; the preprocessing leaves no missing value, so there is no imputer"
     },
     {
       "decision": "bootstrap = True, bootstrap_features = False, ccp_alpha = 0.0005, class_weight = None, criterion = entropy, max_depth = 6, max_leaf_nodes = 16, min_impurity_decrease = 0.0005, min_samples_leaf = 75, max_features = 0.6072, max_samples = 0.5558, n_estimators = 100",
@@ -62,9 +62,14 @@
     }
   ],
   "scores": {
-    "F1": 0.7527,
-    "AUC": 0.7801,
-    "balanced accuracy": 0.6497,
+    "F1": 0.7443,
+    "AUC": 0.7821,
+    "balanced accuracy": 0.6677,
+    "Brier": 0.1918,
+    "nested F1": 0.7443,
+    "nested AUC": 0.7821,
+    "F1 (selection, settings fixed)": 0.7527,
+    "AUC (selection, settings fixed)": 0.7801,
     "F1 (all columns, same check)": 0.7478,
     "AUC (all columns, same check)": 0.7798,
     "nested F1 (all columns)": 0.7379,
