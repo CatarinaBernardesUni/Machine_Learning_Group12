@@ -7,7 +7,6 @@
 ```
 Machine_Learning_Group12/
 ├── data/                                                   # Raw datasets: train, test, clients and Kaggle sample submission
-├── Homework/                                               # Homework notebooks and its assignment PDF
 ├── Final_Project/ # Final project
 │   ├── notebooks/
 │   │   ├── 01_exploration.ipynb                            # EDA
@@ -22,7 +21,6 @@ Machine_Learning_Group12/
 │   ├── logs/                                               # JSON logs of preprocessing, selection and model results
 │   └── *.pdf                                               # Project assignment
 ├── submissions/                                            # Copies of the CSVs submitted to Kaggle (see purpose.md)
-├── moodle_submissions/                                     # Files delivered on Moodle (handout + zipped notebook)
 └── environment.yml                                         # Conda environment
 ```
 
@@ -151,7 +149,7 @@ The result is a **rule, not a list of columns** (`FeatureSelectionStrategy`), re
 | Boosting (HistGB) | +0.0014 (0.0016) | +0.0006 (0.0036) | 04 - 2.4.5 |
 | MLP | −0.0072 (0.0032) | −0.0073 (0.0029) | 04 - 2.5.5 |
 
-**The bagging fits the notebook 03 selection inside its pipeline** (2.3 SEM of F1, better in 6 of 8 folds, ROC-AUC unchanged); its threshold is chosen again with the selection inside every fit (0.43). The evidence is thin: the bagging settings were searched on all the columns, so the check is not nested, and on the candidate of 2.3.6 the same vote stays at 1.7 SEM. A selection by the trees' own importance does not pass: +0.0092 F1 in the nested check, 1.5 SEM (04 - 2.3.6). **Every other final model uses all 38 columns.**
+**The bagging fits the notebook 03 selection inside its pipeline** (2.3 SEM of F1, better in 6 of 8 folds, ROC-AUC unchanged); its threshold is chosen again with the selection inside every fit (0.43). The evidence is thin: the bagging settings were searched on all the columns, so the check is not nested (the nested estimate of the whole procedure, selection included, is F1 0.7443 against 0.7379 on all the columns; 04 - 2.3.5), and on the candidate of 2.3.6 the same vote stays at 1.7 SEM. A selection by the trees' own importance does not pass: +0.0092 F1 in the nested check, 1.5 SEM (04 - 2.3.6). **Every other final model uses all 38 columns.**
 
 ### Optimization efforts (notebook 04)
 
@@ -187,21 +185,21 @@ Each search space covers the settings of its model's one-at-a-time analysis (2.2
 
 ### Comparison of candidate models
 
-Scores from `logs/*_log.json`. For KNN, bagging, boosting and the MLP every score is the nested estimate of their search; for the bagging it is the estimate on all the columns, since its logged pipeline adds the selection after the search (its log's F1 0.7527 comes from a non-nested check and is only read against the same check without selection, 0.7478). For the logistic regression they are the scores of the fixed default model on the 8 blocks (its Brier score is from 04 - 2.1.5); the nested estimate of its grid search is F1 0.7439 and ROC-AUC 0.7844.
+Scores from `logs/*_log.json`. For KNN, bagging, boosting and the MLP every score is the nested estimate of their search; for the bagging it is the nested estimate of the whole procedure, selection included (04 - 2.3.5; on all the columns: F1 0.7379, ROC-AUC 0.7791). For the logistic regression they are the scores of the fixed default model on the 8 blocks (its Brier score is from 04 - 2.1.5); the nested estimate of its grid search is F1 0.7439 and ROC-AUC 0.7844.
 
 | Model | Threshold | F1 | ROC-AUC | Balanced acc. | Brier |
 |---|---|---|---|---|---|
 | Always positive | – | 0.7208 | 0.5000 | 0.5000 | – |
 | Logistic regression | 0.50 | 0.7490 | **0.7869** | **0.7173** | **0.1876** |
 | KNN | 0.39 | 0.7436 | 0.7631 | 0.6369 | 0.1993 |
-| Bagging | 0.43 | 0.7379 | 0.7791 | 0.6385 | 0.1914 |
+| Bagging | 0.43 | 0.7443 | 0.7821 | 0.6677 | 0.1918 |
 | Boosting (HistGB) | 0.39 | 0.7421 | 0.7794 | 0.6180 | 0.1917 |
 | MLP | 0.44 | **0.7507** | 0.7831 | 0.6706 | 0.1898 |
 
 - Every model beats the baseline mainly in **ranking** (ROC-AUC 0.76–0.79 against 0.5); the F1 gains are small (+0.017 to +0.030).
-- The **MLP** has the highest F1 and the **logistic regression** the best score in every other column; the two are level. Against the logistic regression the MLP gains +0.0017 F1 (SEM 0.0084, better in 5 of the 8 folds) and loses 0.0038 ROC-AUC (SEM 0.0045, better in 4). The bagging is below it: −0.0111 F1 (SEM 0.0081) and −0.0078 ROC-AUC (SEM 0.0038, 2 SEM) (04 - 2.5.5).
+- The **MLP** has the highest F1 and the **logistic regression** the best score in every other column; the two are level. Against the logistic regression the MLP gains +0.0017 F1 (SEM 0.0084, better in 5 of the 8 folds) and loses 0.0038 ROC-AUC (SEM 0.0045, better in 4). The bagging on all the columns is below it: −0.0111 F1 (SEM 0.0081) and −0.0078 ROC-AUC (SEM 0.0038, 2 SEM) (04 - 2.5.5).
 - The tuned thresholds (0.39–0.44) trade balanced accuracy for F1: 0.62–0.67 against 0.72 for the logistic regression at 0.5. F1 never rewards a correct "no", and 56% of the purchases are followed by another.
 - All four searches end at nested F1 0.74–0.75 and ROC-AUC 0.76–0.79. The limit is the signal in the 38 columns, which the linear model already captures.
 - The scores of the four tuned models include every choice of their search (settings, calibration, threshold). The logistic regression's score involves no choice made on the validation blocks. The two are therefore comparable.
 
-Notebook 06 deploys the model whose log `DEPLOY_LOG_PATH` names (at present `mlp_log.json`, submitted as `ML_Group_12_Version35.csv`); every submission is recorded in `submissions/versions_record.csv`.
+On Kaggle we selected the MLP and the logistic regression (public F1 0.78787 and 0.78590). Notebook 06 deploys the model whose log `DEPLOY_LOG_PATH` names (`mlp_log.json`, our final solution, submitted as `ML_Group_12_Version35.csv`); every submission is recorded in `submissions/versions_record.csv`.
