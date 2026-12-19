@@ -28,17 +28,15 @@ Section references below read `01 - 1.9` = notebook 01, section 1.9.
 
 ## Environment and how to run
 
-The results were produced with Python 3.13.5 and the exact package versions pinned in `environment.yml` (scikit-learn 1.9.0, pandas 3.0.3, numpy 2.4.6, ...). Create the environment and register it as a Jupyter kernel:
+The results were produced with Python 3.13.5 and the exact package versions pinned in `environment.yml` (scikit-learn 1.9.0, pandas 3.0.3, numpy 2.4.6, ...). Create and activate the environment:
 
 ```
 conda env create -f environment.yml
 conda activate machine_learning_group12
-python -m ipykernel install --user --name machine_learning_group12
 ```
 
 Then:
 - open the notebooks from `Final_Project/notebooks/` (data, logs and submissions are read and written through paths relative to that folder);
-- select the `machine_learning_group12` kernel in every notebook. The notebooks were saved with the generic `python3` kernel, which on many machines is the base Anaconda interpreter, and other package versions give different numbers;
 - run them in order, 01 -> 06: each notebook reads the logs written by the previous ones (see the table in section I);
 - notebook 04 saves its search results in `Final_Project/notebooks/tuning_cache/`. A second run reads them instead of searching again; delete the folder to recompute everything.
 
@@ -220,4 +218,13 @@ Scores from `logs/*_log.json`. For KNN, bagging, boosting and the MLP every scor
 - All four searches end at nested F1 0.74–0.75 and ROC-AUC 0.76–0.79. The limit is the signal in the 38 columns, which the linear model already captures.
 - The scores of the four tuned models include every choice of their search (settings, calibration, threshold). The logistic regression's score involves no choice made on the validation blocks. The two are therefore comparable.
 
-On Kaggle we selected the MLP and the logistic regression (public F1 0.78787 and 0.78590). Notebook 06 deploys the model whose log `DEPLOY_LOG_PATH` names (`mlp_log.json`, our final solution, submitted as `ML_Group_12_Version35.csv`); every submission is recorded in `submissions/versions_record.csv`.
+**On Kaggle we therefore selected the MLP (`mlp_log.json`) and the logistic regression (`logreg_log.json`).** On the public leaderboard they keep the same order: F1 0.78787 for the MLP and 0.78590 for the logistic regression. The MLP is our final solution: it is the model section 1 deploys, and its predictions are the CSV saved in 1.4 (in the submissions folder these final models correspond respectively to ``submissions\ML_Group_12_Version35.csv`` and ``submissions\ML_Group_12_Version32.csv``.)
+
+---
+
+## IV. Open-Ended Section (notebook 05)
+ 
+Notebook 05 asks three questions about the logged models, on the same 8 blocks and thresholds as notebook 04 (its scores are a little optimistic, since the settings were chosen on these folds; they are only used to compare options with each other):
+1. **What information predicts a repeat purchase?** (05 - 1) The models are retrained on feature groups. The customer's history carries most of the signal: three RFM columns (days since the last purchase, number and value of past purchases) reach F1 0.733–0.741, while the current purchase alone puts four of the five models below always-positive. Removing any one group rarely costs 2 SEM, because the groups overlap.
+2. **What do the models use, and where do they fail?** (05 - 2) Permutation importance ranks recent spending and frequency as the top group for every model. The models only help customers with 3 or more past purchases (83% of the purchases: 27–30% errors against 39% for always-positive). On first purchases, of which only 28% return, every model errs more than "always negative". 16% of the purchases are wrong for all five models, mostly regular customers who stop buying.
+3. **How can the model be used on a new purchase?** (05 - 3) A small `ipywidgets` interface: pick a `test.csv` purchase and the logistic regression (refitted on all labelled rows) shows its probability, its decision at 0.5, the three features that moved it most, and a warning when the customer has fewer than 3 past purchases.
